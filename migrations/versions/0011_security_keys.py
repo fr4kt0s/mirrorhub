@@ -51,9 +51,7 @@ def upgrade() -> None:
             sa.Column("name", sa.String(length=64), nullable=False, server_default=""),
             sa.Column("expires_at", sa.DateTime(), nullable=False),
         )
-        op.create_index(
-            "ix_webauthn_challenge_expires_at", "webauthn_challenge", ["expires_at"]
-        )
+        op.create_index("ix_webauthn_challenge_expires_at", "webauthn_challenge", ["expires_at"])
 
 
 def downgrade() -> None:
