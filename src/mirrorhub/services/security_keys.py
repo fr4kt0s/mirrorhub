@@ -14,41 +14,24 @@ host name (not an IP address) and work only over HTTPS with a certificate the
 browser trusts. Challenges are single-use, stored as rows (``webauthn_challenge``)
 whose id is the hash of a random cookie token, and expire after five minutes.
 Keys are not discoverable (no resident keys): the server sends the ids of all
-registered keys, which is fine for the single admin.
+registered keys, which is fine for the single admin. The WebAuthn checks themselves
+are in ``mirrorhub.security.fido2`` (no further dependencies).
 """
 
 from __future__ import annotations
 
 import hashlib
 import ipaddress
+import json
 import secrets
 from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
 from sqlmodel import Session, col, select
-from webauthn import (
-    generate_authentication_options,
-    generate_registration_options,
-    options_to_json,
-    verify_authentication_response,
-    verify_registration_response,
-)
-from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
-from webauthn.helpers.exceptions import (
-    InvalidAuthenticationResponse,
-    InvalidJSONStructure,
-    InvalidRegistrationResponse,
-)
-from webauthn.helpers.structs import (
-    AuthenticatorSelectionCriteria,
-    AuthenticatorTransport,
-    PublicKeyCredentialDescriptor,
-    ResidentKeyRequirement,
-    UserVerificationRequirement,
-)
 
 from mirrorhub.models import Admin, SecurityKey, WebAuthnChallenge, utcnow
+from mirrorhub.security import fido2
 from mirrorhub.services import appsettings
 from mirrorhub.settings import Settings, get_settings
 
@@ -144,7 +127,7 @@ def _new_challenge(
         WebAuthnChallenge(
             id=_token_id(token),
             purpose=purpose,
-            challenge=bytes_to_base64url(challenge),
+            challenge=fido2.b64url(challenge),
             admin_id=admin_id,
             name=name,
             expires_at=utcnow() + timedelta(seconds=CHALLENGE_TTL_S),
@@ -180,21 +163,8 @@ def purge_challenges(db: Session) -> int:
 # ---- registration -------------------------------------------------------------------
 
 
-def _descriptors(keys: list[SecurityKey]) -> list[PublicKeyCredentialDescriptor]:
-    out = []
-    for key in keys:
-        transports = []
-        for value in key.transports:
-            try:
-                transports.append(AuthenticatorTransport(value))
-            except ValueError:
-                continue
-        out.append(
-            PublicKeyCredentialDescriptor(
-                id=base64url_to_bytes(key.credential_id), transports=transports or None
-            )
-        )
-    return out
+def _descriptors(keys: list[SecurityKey]) -> list[tuple[str, list[str]]]:
+    return [(key.credential_id, list(key.transports)) for key in keys]
 
 
 def clean_name(name: str) -> str:
@@ -214,21 +184,18 @@ def start_registration(db: Session, admin: Admin, name: str) -> tuple[str, str]:
     rp_id, _origin = relying_party()
     name = clean_name(name)
     assert admin.id is not None
-    options = generate_registration_options(
+    challenge = fido2.new_challenge()
+    options = fido2.registration_options(
         rp_id=rp_id,
         rp_name=RP_NAME,
         user_id=f"mirrorhub-admin-{admin.id}".encode(),
         user_name=admin.username,
-        user_display_name=admin.username,
-        timeout=TIMEOUT_MS,
-        exclude_credentials=_descriptors(all_keys(db)),
-        authenticator_selection=AuthenticatorSelectionCriteria(
-            resident_key=ResidentKeyRequirement.DISCOURAGED,
-            user_verification=UserVerificationRequirement.REQUIRED,
-        ),
+        challenge=challenge,
+        exclude=_descriptors(all_keys(db)),
+        timeout_ms=TIMEOUT_MS,
     )
-    token = _new_challenge(db, PURPOSE_REGISTER, options.challenge, admin.id, name)
-    return token, options_to_json(options)
+    token = _new_challenge(db, PURPOSE_REGISTER, challenge, admin.id, name)
+    return token, json.dumps(options)
 
 
 def _transports(credential: dict[str, Any]) -> list[str]:
@@ -245,16 +212,16 @@ def finish_registration_row(
     """Verify the browser's answer for a consumed registration challenge; store the key."""
     rp_id, origin = relying_party()
     try:
-        verified = verify_registration_response(
-            credential=credential,
-            expected_challenge=base64url_to_bytes(row.challenge),
-            expected_rp_id=rp_id,
-            expected_origin=origin,
-            require_user_verification=True,
+        verified = fido2.verify_registration(
+            credential,
+            challenge=fido2.unb64url(row.challenge),
+            rp_id=rp_id,
+            origin=origin,
+            user_verification=True,
         )
-    except (InvalidRegistrationResponse, InvalidJSONStructure, ValueError, KeyError) as exc:
+    except fido2.WebAuthnError as exc:
         raise SecurityKeyError(f"The key could not be registered: {exc}") from exc
-    credential_id = bytes_to_base64url(verified.credential_id)
+    credential_id = fido2.b64url(verified.credential_id)
     if db.exec(select(SecurityKey).where(SecurityKey.credential_id == credential_id)).first():
         raise SecurityKeyError("This key is already registered")
     assert row.admin_id is not None
@@ -262,9 +229,9 @@ def finish_registration_row(
         admin_id=row.admin_id,
         name=row.name,
         credential_id=credential_id,
-        public_key=bytes_to_base64url(verified.credential_public_key),
+        public_key=fido2.b64url(verified.public_key),
         sign_count=verified.sign_count,
-        aaguid=str(verified.aaguid),
+        aaguid=verified.aaguid,
         transports=_transports(credential),
     )
     db.add(key)
@@ -288,19 +255,16 @@ def start_login(db: Session, purpose: str, admin_id: int | None = None) -> tuple
         keys = [key for key in keys if key.admin_id == admin_id]
     if not keys:
         raise SecurityKeyError("No security key is registered")
-    verification = (
-        UserVerificationRequirement.REQUIRED
-        if purpose == PURPOSE_LOGIN
-        else UserVerificationRequirement.DISCOURAGED
-    )
-    options = generate_authentication_options(
+    challenge = fido2.new_challenge()
+    options = fido2.authentication_options(
         rp_id=rp_id,
-        timeout=TIMEOUT_MS,
-        allow_credentials=_descriptors(keys),
-        user_verification=verification,
+        challenge=challenge,
+        allow=_descriptors(keys),
+        user_verification=purpose == PURPOSE_LOGIN,
+        timeout_ms=TIMEOUT_MS,
     )
-    token = _new_challenge(db, purpose, options.challenge, admin_id)
-    return token, options_to_json(options)
+    token = _new_challenge(db, purpose, challenge, admin_id)
+    return token, json.dumps(options)
 
 
 def finish_login(
@@ -315,21 +279,21 @@ def finish_login(
     if key is None or (row.admin_id is not None and key.admin_id != row.admin_id):
         raise SecurityKeyError("This security key is not registered")
     try:
-        verified = verify_authentication_response(
-            credential=credential,
-            expected_challenge=base64url_to_bytes(row.challenge),
-            expected_rp_id=rp_id,
-            expected_origin=origin,
-            credential_public_key=base64url_to_bytes(key.public_key),
-            credential_current_sign_count=key.sign_count,
-            require_user_verification=row.purpose == PURPOSE_LOGIN,
+        new_count = fido2.verify_authentication(
+            credential,
+            challenge=fido2.unb64url(row.challenge),
+            rp_id=rp_id,
+            origin=origin,
+            public_key=fido2.unb64url(key.public_key),
+            sign_count=key.sign_count,
+            user_verification=row.purpose == PURPOSE_LOGIN,
         )
-    except (InvalidAuthenticationResponse, InvalidJSONStructure, ValueError, KeyError) as exc:
+    except fido2.WebAuthnError as exc:
         raise SecurityKeyError(f"The security key was not accepted: {exc}") from exc
     admin = db.get(Admin, key.admin_id)
     if admin is None:
         raise SecurityKeyError("This security key is not registered")
-    key.sign_count = verified.new_sign_count
+    key.sign_count = new_count
     key.last_used_at = utcnow()
     db.add(key)
     db.commit()

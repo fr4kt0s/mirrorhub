@@ -1,22 +1,16 @@
 """Security keys (FIDO2/WebAuthn): registration, login modes, lockout, removal, reset.
 
-A software authenticator (ES256, attestation "none") stands in for the YubiKey.
+A software authenticator (tests/softkey.py) stands in for the YubiKey.
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import html
 import json
-import os
 import re
 from typing import Any
 
-import cbor2
 import pytest
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
@@ -25,87 +19,9 @@ from mirrorhub.db import get_engine
 from mirrorhub.models import AuditLog, SecurityKey
 from mirrorhub.services import security_keys
 from mirrorhub.settings import Settings
+from softkey import ORIGIN, SoftKey
 
-ORIGIN = "https://testserver"
 OPTIONS_RE = re.compile(r'data-options="([^"]+)"')
-
-
-def b64(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
-class SoftKey:
-    """A minimal FIDO2 authenticator for tests."""
-
-    def __init__(self, rp_id: str = "testserver") -> None:
-        self.private = ec.generate_private_key(ec.SECP256R1())
-        self.credential_id = os.urandom(32)
-        self.rp_id = rp_id
-        self.count = 0
-
-    def _cose(self) -> bytes:
-        numbers = self.private.public_key().public_numbers()
-        return cbor2.dumps(
-            {
-                1: 2,
-                3: -7,
-                -1: 1,
-                -2: numbers.x.to_bytes(32, "big"),
-                -3: numbers.y.to_bytes(32, "big"),
-            }
-        )
-
-    def _auth_data(self, flags: int, attested: bool = False) -> bytes:
-        self.count += 1
-        data = hashlib.sha256(self.rp_id.encode()).digest() + bytes([flags])
-        data += self.count.to_bytes(4, "big")
-        if attested:
-            data += bytes(16) + len(self.credential_id).to_bytes(2, "big") + self.credential_id
-            data += self._cose()
-        return data
-
-    @staticmethod
-    def _client_data(kind: str, challenge: str, origin: str) -> bytes:
-        return json.dumps(
-            {"type": kind, "challenge": challenge, "origin": origin, "crossOrigin": False}
-        ).encode()
-
-    def create(self, options: dict[str, Any], *, uv: bool = True) -> dict[str, Any]:
-        client_data = self._client_data("webauthn.create", options["challenge"], ORIGIN)
-        auth_data = self._auth_data(0x01 | 0x40 | (0x04 if uv else 0), attested=True)
-        attestation = cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": auth_data})
-        return {
-            "id": b64(self.credential_id),
-            "rawId": b64(self.credential_id),
-            "type": "public-key",
-            "response": {
-                "clientDataJSON": b64(client_data),
-                "attestationObject": b64(attestation),
-                "transports": ["usb"],
-            },
-            "clientExtensionResults": {},
-        }
-
-    def get(
-        self, options: dict[str, Any], *, uv: bool = True, origin: str = ORIGIN
-    ) -> dict[str, Any]:
-        client_data = self._client_data("webauthn.get", options["challenge"], origin)
-        auth_data = self._auth_data(0x01 | (0x04 if uv else 0))
-        signature = self.private.sign(
-            auth_data + hashlib.sha256(client_data).digest(), ec.ECDSA(hashes.SHA256())
-        )
-        return {
-            "id": b64(self.credential_id),
-            "rawId": b64(self.credential_id),
-            "type": "public-key",
-            "response": {
-                "clientDataJSON": b64(client_data),
-                "authenticatorData": b64(auth_data),
-                "signature": b64(signature),
-                "userHandle": None,
-            },
-            "clientExtensionResults": {},
-        }
 
 
 @pytest.fixture(autouse=True)
