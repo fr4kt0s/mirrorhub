@@ -106,7 +106,7 @@ def _confirm_password(db: Session, user: CurrentUser, password: str, ip: str) ->
         auth.register_failure(db, throttle)
     except auth.LoginLocked as exc:
         return f"Too many failed attempts. Try again in {exc.retry_after_s} seconds."
-    return "Wrong password"
+    return "Wrong MirrorHub password (the login password, not the key's PIN)"
 
 
 @router.post("/settings/security-keys/options")

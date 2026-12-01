@@ -922,7 +922,7 @@ The admin can log in with a FIDO2 security key (e.g. a YubiKey) instead of, or i
 
   Afterwards `https://<host>:8443` must open without a warning. Over remote desktop sessions the USB key is usually not passed through.
 
-**Register** (*Settings → Security keys (FIDO2)*): name, password, *Register key*; touch the key and enter its FIDO2 PIN (the browser asks to set one if the key has none). Register at least two keys and keep the spare in a safe place. Each key shows when it was registered and last used; *Remove* needs the password.
+**Register** (*Settings → Security keys (FIDO2)*): a name and the **MirrorHub login password** (confirmation, not the key's PIN), *Register key*; then the browser's own dialog asks to touch the key and to enter its FIDO2 PIN, or to set one if the key has none yet. Register at least two keys and keep the spare in a safe place. Each key shows when it was registered and last used; *Remove* needs the password.
 
 **Login mode** (shown once a key is registered, change needs the password):
 

@@ -93,7 +93,7 @@ def test_register_keys(admin: TestClient) -> None:
     wrong = _post(
         admin, "/settings/security-keys/options", {"name": "x", "password": "wrong"}, token
     )
-    assert wrong.status_code == 403 and wrong.json()["error"] == "Wrong password"
+    assert wrong.status_code == 403 and wrong.json()["error"].startswith("Wrong MirrorHub password")
 
     first = SoftKey()
     assert _register(admin, first, "YubiKey blue").json() == {"redirect": "/settings#security-keys"}
