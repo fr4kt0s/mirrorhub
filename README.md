@@ -525,7 +525,10 @@ every 2–12 hours (from a start time), daily, weekly on ticked weekdays or mont
 on a day, plus the time in the schedule time zone. The expression below it stays editable; an
 expression the helper cannot show (e.g. `*/5 * * * *`) sets *Repeat* to
 *Custom*. Under the field: a plain-English description and the next three runs
-in the schedule time zone (with UTC also in the browser's local time). The schedules table shows the
+in the schedule time zone (with UTC also in the browser's local time). The schedules
+page groups the schedules in collapsible sections *Sync*, *Export* and *Rehash*
+(count, enabled, next run), each sorted by repository; whether a section is open
+is remembered in the browser. The schedules table shows the
 description below each expression; *Preset* is filled in when the expression
 equals one of the presets.
 

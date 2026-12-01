@@ -159,8 +159,36 @@
     });
   }
 
+  // <details data-remember="key">: keep a section opened or closed across visits
+  // (per browser; without storage the page's default applies).
+  function rememberDetails(root) {
+    root.querySelectorAll("details[data-remember]").forEach(function (details) {
+      if (details.dataset.rememberReady) {
+        return;
+      }
+      details.dataset.rememberReady = "1";
+      var key = "mirrorhub.open." + details.getAttribute("data-remember");
+      try {
+        var stored = window.localStorage.getItem(key);
+        if (stored !== null) {
+          details.open = stored === "1";
+        }
+      } catch (error) {
+        return;
+      }
+      details.addEventListener("toggle", function () {
+        try {
+          window.localStorage.setItem(key, details.open ? "1" : "0");
+        } catch (error) {
+          // storage unavailable: nothing to remember
+        }
+      });
+    });
+  }
+
   function initialize() {
     localizeTimes(document);
+    rememberDetails(document);
     startStream();
   }
 

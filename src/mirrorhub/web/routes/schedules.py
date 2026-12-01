@@ -171,8 +171,47 @@ def _page(
     values: dict[str, Any] | None = None,
 ) -> Response:
     context = _context(db, errors, values or DEFAULT_VALUES)
-    context["schedules"] = list(db.exec(select(Schedule).order_by(col(Schedule.id))).all())
+    schedules = list(db.exec(select(Schedule).order_by(col(Schedule.id))).all())
+    context["schedules"] = schedules
+    context["groups"] = _groups(schedules, context["repos_by_id"])
     return render(request, "schedules/list.html", context)
+
+
+GROUP_TITLES = {"sync": "Sync", "export": "Export", "rehash": "Rehash"}
+
+
+@dataclass(frozen=True)
+class Group:
+    """One collapsible section of the schedules page: the schedules of one job type."""
+
+    job_type: str
+    title: str
+    schedules: list[Schedule]
+    enabled: int
+    next_fire_at: datetime | None
+
+
+def _groups(schedules: list[Schedule], repos_by_id: dict[Any, Repository]) -> list[Group]:
+    """Group schedules by job type (sync, export, rehash), each sorted by repository."""
+
+    def order(schedule: Schedule) -> tuple[str, int]:
+        repo = repos_by_id.get(schedule.repo_id)
+        return (repo.slug if repo else f"~{schedule.repo_id}", schedule.id or 0)
+
+    groups = []
+    for job_type in SCHEDULE_JOB_TYPES:
+        members = sorted((s for s in schedules if s.job_type == job_type), key=order)
+        runs = [s.next_fire_at for s in members if s.enabled and s.next_fire_at is not None]
+        groups.append(
+            Group(
+                job_type=job_type,
+                title=GROUP_TITLES.get(job_type, job_type),
+                schedules=members,
+                enabled=sum(1 for s in members if s.enabled),
+                next_fire_at=min(runs) if runs else None,
+            )
+        )
+    return groups
 
 
 def _edit_page(

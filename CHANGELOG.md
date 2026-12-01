@@ -17,6 +17,17 @@ The version is shown in the page footer and by `mirrorhub-importer.pyz
 receiver is decided by the export's `format_version` and the build commit, not
 by this number.
 
+## [Unreleased]
+
+### Web interface
+
+- Schedules in a local time zone: *Schedules → Time zone* (IANA name, default
+  UTC); cron expressions keep their local time across summer and winter time,
+  next and last runs are shown in that zone (#83).
+- Schedules page grouped by job type: collapsible sections for sync, export
+  and rehash with count, enabled and next run; sorted by repository; the
+  open/closed state is remembered per browser (#85).
+
 ## [0.9.0] - 2026-12-01
 
 First numbered release after 0.1.0: feature complete, acceptance tests on the

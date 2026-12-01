@@ -28,35 +28,52 @@
   </form>
 </section>
 
-<table class="table">
-  <thead><tr><th>#</th><th>Repository</th><th>Job</th><th>Cron</th><th>Preset</th><th>Next run</th><th>Last run</th><th>Enabled</th><th>Export after sync</th><th></th></tr></thead>
-  <tbody>
-  {% for s in schedules %}
-    <tr>
-      <td>{{ s.id }}</td>
-      {% set repo = repos_by_id.get(s.repo_id) %}
-      <td>{{ repo.slug if repo else s.repo_id }}</td>
-      <td>{{ s.job_type }}</td>
-      <td><code>{{ s.cron_expr }}</code>{% set text = s.cron_expr | cron_text %}{% if text %}<br><small class="muted">{{ text }}</small>{% endif %}</td>
-      <td>{{ s.preset_label }}</td>
-      <td class="nowrap">{{ s.next_fire_at | schedule_time }}</td>
-      <td class="nowrap">{{ s.last_fire_at | schedule_time }}</td>
-      <td>{{ "yes" if s.enabled else "no" }}</td>
-      <td>
-        {% if s.job_type != "sync" %}<span class="muted">-</span>
-        {% elif s.chain_export is none %}repository ({{ "yes" if repo and repo.chain_export else "no" }})
-        {% elif s.chain_export %}always (override)
-        {% else %}never (override){% endif %}
-      </td>
-      <td class="row-actions">
-        <a class="btn btn-secondary" href="/schedules/{{ s.id }}/edit">Edit</a>
-        <button class="btn btn-danger" hx-post="/schedules/{{ s.id }}/delete" hx-target="body"
-                hx-confirm="Delete schedule {{ s.id }}?">Delete</button>
-      </td>
-    </tr>
+{% macro when(value) %}{% for part in (value | schedule_time).split(" ", 1) %}<span class="nowrap">{{ part }}</span> {% endfor %}{% endmacro %}
+{% for group in groups %}
+<details class="card schedule-group" id="schedules-{{ group.job_type }}" data-remember="schedules-{{ group.job_type }}"{% if group.schedules %} open{% endif %}>
+  <summary>
+    <span class="group-title">{{ group.title }}</span>
+    <span class="muted">
+      {% if group.schedules %}{{ group.schedules | length }} schedule{{ "s" if group.schedules | length != 1 }},
+      {{ group.enabled }} enabled{% if group.next_fire_at %} · next {{ group.next_fire_at | schedule_time }}{% endif %}
+      {% else %}none{% endif %}
+    </span>
+  </summary>
+  {% if group.schedules %}
+  <div class="table-scroll">
+  <table class="table stack">
+    <thead><tr><th>#</th><th>Repository</th><th>Cron</th><th>Preset</th><th>Next run</th><th>Last run</th><th>Enabled</th>{% if group.job_type == "sync" %}<th>Export after sync</th>{% endif %}<th></th></tr></thead>
+    <tbody>
+    {% for s in group.schedules %}
+      <tr{% if not s.enabled %} class="muted"{% endif %}>
+        <td data-label="#">{{ s.id }}</td>
+        {% set repo = repos_by_id.get(s.repo_id) %}
+        <td data-label="Repository">{{ repo.slug if repo else s.repo_id }}</td>
+        <td data-label="Cron"><span><code>{{ s.cron_expr }}</code>{% set text = s.cron_expr | cron_text %}{% if text %}<br><small class="muted">{{ text }}</small>{% endif %}</span></td>
+        <td data-label="Preset">{{ s.preset_label or "—" }}</td>
+        <td data-label="Next run">{{ when(s.next_fire_at) }}</td>
+        <td data-label="Last run">{{ when(s.last_fire_at) }}</td>
+        <td data-label="Enabled">{{ "yes" if s.enabled else "no" }}</td>
+        {% if group.job_type == "sync" %}
+        <td data-label="Export after sync">
+          {% if s.chain_export is none %}repository ({{ "yes" if repo and repo.chain_export else "no" }})
+          {% elif s.chain_export %}always (override)
+          {% else %}never (override){% endif %}
+        </td>
+        {% endif %}
+        <td class="row-actions">
+          <a class="btn btn-secondary" href="/schedules/{{ s.id }}/edit">Edit</a>
+          <button class="btn btn-danger" hx-post="/schedules/{{ s.id }}/delete" hx-target="body"
+                  hx-confirm="Delete schedule {{ s.id }}?">Delete</button>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
   {% else %}
-    <tr><td colspan="10" class="muted">No schedules.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+  <p class="muted">No {{ group.title | lower }} schedules. Add one above with <em>Job</em> set to {{ group.job_type }}.</p>
+  {% endif %}
+</details>
+{% endfor %}
 {% endblock %}
