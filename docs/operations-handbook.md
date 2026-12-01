@@ -193,7 +193,7 @@ Always back up first (step 1); it is required before migrations that rebuild tab
    docker compose cp web:/var/lib/mirrorhub/export-meta ~/mirrorhub-backups/export-meta-$D
    ```
 
-2. Review new variables and migrations, then update:
+2. Review CHANGELOG.md, new variables and migrations, then update:
 
    ```sh
    git fetch origin

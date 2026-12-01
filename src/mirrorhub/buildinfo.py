@@ -96,7 +96,7 @@ def same_commit(first: str, second: str) -> bool:
 
 
 def describe() -> str:
-    """Version string for --version and the UI: '0.1.0 (9d24408606f0)'."""
+    """Version string for --version and the UI: '0.9.0 (9d24408606f0)'."""
     from mirrorhub import __version__
 
     return f"{__version__} ({commit() or 'unknown commit'})"

@@ -5,7 +5,9 @@ full or incremental packages for transfer through an external data diode tool.
 
 ## Release status
 
-Development implementation. Not approved for production.
+Version 0.9.0: feature complete, acceptance tests on the hosts still open; 1.0.0
+follows once `docs/acceptance-p1.md` has passed. Not approved for production
+before that. Versioning rules and the changes per version: CHANGELOG.md.
 
 Passing unit tests alone does not establish mirror correctness, export
 consistency, secure deployment, or compliance with all project requirements.
@@ -79,7 +81,7 @@ uses it for variable substitution.
 | MIRRORHUB_LOGIN_LOCKOUT_S | 300 | First lockout; doubles with each further failure, capped at one hour. |
 | MIRRORHUB_MAX_GPG_UPLOAD_BYTES | 2097152 | Maximum size of an uploaded key file. |
 | MIRRORHUB_MAX_REQUEST_BODY | 16MB | Largest request body Caddy passes to the web container (Caddy size syntax). Keep it above MIRRORHUB_MAX_GPG_UPLOAD_BYTES and the 1 MiB YAML import limit. |
-| MIRRORHUB_TAG | dev | Image tag. |
+| MIRRORHUB_TAG | dev | Image tag. Set it to the version (e.g. `0.9.0`) to keep the previous images for a rollback. |
 
 ### Proxy network
 
@@ -231,7 +233,7 @@ Run all commands on the Docker host in the project directory.
 
 ## Upgrading
 
-1. Read the commit log for new .env variables and migrations:
+1. Read CHANGELOG.md and the commit log for new .env variables and migrations:
 
    ```sh
    git fetch origin
