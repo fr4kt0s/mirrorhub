@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from mirrorhub import archfilter, buildinfo, cronhelp
 from mirrorhub.db import get_engine
 from mirrorhub.models import Admin, AuthSession
 from mirrorhub.security import auth, csrf, validators
+from mirrorhub.services import scheduler
 
 log = logging.getLogger("mirrorhub.security")
 
@@ -24,7 +26,16 @@ PRE_COOKIE_TTL_S = 3600
 BASE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.filters["ts"] = lambda value: value.strftime("%Y-%m-%d %H:%M:%S") if value else ""
-templates.env.filters["cron_text"] = cronhelp.describe
+templates.env.filters["cron_text"] = lambda expr: cronhelp.describe(expr, scheduler.zone_name())
+
+
+def _schedule_time(value: datetime | None) -> str:
+    """Format a stored (naive UTC) schedule time in the schedule time zone."""
+    local = scheduler.local_time(value, scheduler.zone())
+    return local.strftime("%Y-%m-%d %H:%M %Z") if local else ""
+
+
+templates.env.filters["schedule_time"] = _schedule_time
 templates.env.globals["max_extra_files"] = validators.MAX_EXTRA_FILES
 templates.env.globals["wget_arch_groups"] = archfilter.ARCH_GROUPS
 templates.env.globals["wget_arch_reject"] = lambda text: archfilter.reject_regex(

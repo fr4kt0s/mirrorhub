@@ -3,7 +3,8 @@
 The schedule form shows a small helper next to the cron field. It covers the
 common cases (every hour, every few hours, daily, weekly on chosen weekdays,
 monthly on a day) and falls back to "custom" for any other expression, which
-stays editable in the cron field. Times are UTC, like the scheduler.
+stays editable in the cron field. Times are in the schedule time zone, like the
+scheduler (services/scheduler.py, setting ``schedule_timezone``; default UTC).
 """
 
 from __future__ import annotations
@@ -146,8 +147,8 @@ def parse(expr: str) -> Helper:
     return custom
 
 
-def describe(expr: str) -> str:
-    """Describe the expression in a short English sentence.
+def describe(expr: str, zone: str = "UTC") -> str:
+    """Describe the expression in a short English sentence, times in `zone`.
 
     Returns "" if the helper cannot show the expression.
     """
@@ -156,16 +157,16 @@ def describe(expr: str) -> str:
         return f"Every hour at minute {helper.minute}"
     if helper.freq == "hours":
         hours = ", ".join(f"{hour:02d}" for hour in range(helper.hour, 24, helper.every))
-        return f"Every {helper.every} hours at minute {helper.minute} ({hours} h UTC)"
+        return f"Every {helper.every} hours at minute {helper.minute} ({hours} h {zone})"
     if helper.freq == "daily":
-        return f"Daily at {helper.time} UTC"
+        return f"Daily at {helper.time} {zone}"
     if helper.freq == "weekly":
         if len(helper.days) == 7:
-            return f"Daily at {helper.time} UTC"
+            return f"Daily at {helper.time} {zone}"
         names = ", ".join(DAY_NAMES[day] for day, _ in WEEKDAYS if day in helper.days)
-        return f"Every {names} at {helper.time} UTC"
+        return f"Every {names} at {helper.time} {zone}"
     if helper.freq == "monthly":
-        text = f"Monthly on day {helper.day_of_month} at {helper.time} UTC"
+        text = f"Monthly on day {helper.day_of_month} at {helper.time} {zone}"
         if helper.day_of_month > 28:
             text += " (skipped in months without that day)"
         return text

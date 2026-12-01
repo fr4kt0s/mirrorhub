@@ -472,7 +472,12 @@ Do not scale web or distribute these services across multiple Docker hosts.
 
 Jobs support manual start, dry run and cancellation.
 
-Cron expressions use five fields and UTC.
+Cron expressions use five fields and are read in the schedule time zone: UTC by
+default, or an IANA name such as `Europe/Berlin` set under *Schedules → Time
+zone*. With a local zone a daily 03:00 job runs at 03:00 local time in summer and
+winter; saving the zone recomputes every schedule's next run. *Next run* and *Last
+run* (schedules page, dashboard) are shown in that zone; job and audit times stay
+in UTC.
 
 The scheduler runs in web. A disabled repository is skipped by scheduled syncs.
 
@@ -517,10 +522,10 @@ audit entry `schedule.update` lists the changed fields.
 
 The *When* box builds the cron expression: *Repeat* every hour (at a minute),
 every 2–12 hours (from a start time), daily, weekly on ticked weekdays or monthly
-on a day, plus the time in UTC. The expression below it stays editable; an
+on a day, plus the time in the schedule time zone. The expression below it stays editable; an
 expression the helper cannot show (e.g. `*/5 * * * *`) sets *Repeat* to
 *Custom*. Under the field: a plain-English description and the next three runs
-in UTC and in the browser's local time. The schedules table shows the
+in the schedule time zone (with UTC also in the browser's local time). The schedules table shows the
 description below each expression; *Preset* is filled in when the expression
 equals one of the presets.
 
