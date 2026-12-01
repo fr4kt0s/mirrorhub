@@ -23,11 +23,11 @@
         {% for hours in intervals %}<option value="{{ hours }}"{% if hours == cron.helper.every %} selected{% endif %}>{{ hours }} hours</option>{% endfor %}
       </select>
     </label>
-    <label>Starting at (UTC)
+    <label>Starting at ({{ cron.zone }})
       <input name="cb_time" type="time" value="{{ cron.helper.time }}">
     </label>
     {% elif cron.helper.freq in ("daily", "weekly", "monthly") %}
-    <label>Time (UTC)
+    <label>Time ({{ cron.zone }})
       <input name="cb_time" type="time" value="{{ cron.helper.time }}">
     </label>
     {% endif %}
@@ -44,7 +44,7 @@
     {% endfor %}
   </div>
   {% endif %}
-  <label>Cron expression (UTC: minute hour day-of-month month weekday)
+  <label>Cron expression ({{ cron.zone }}: minute hour day-of-month month weekday)
     <input name="cron_expr" value="{{ cron.expr }}" maxlength="120" required
            hx-post="/schedules/cron-helper" hx-trigger="change consume"
            hx-include="closest form" hx-target="#cron-helper" hx-swap="outerHTML"
@@ -57,7 +57,7 @@
     {% if cron.text %}<p><strong>{{ cron.text }}</strong></p>{% endif %}
     {% if cron.next_runs %}
     <p class="muted">Next runs:
-      {% for run in cron.next_runs %}<time datetime="{{ run.strftime('%Y-%m-%dT%H:%M:%SZ') }}" data-local>{{ run.strftime('%a %Y-%m-%d %H:%M') }} UTC</time>{% if not loop.last %} · {% endif %}{% endfor %}
+      {% for run, local in cron.next_runs %}<time datetime="{{ run.strftime('%Y-%m-%dT%H:%M:%SZ') }}"{% if cron.zone == "UTC" %} data-local{% endif %}>{{ local.strftime('%a %Y-%m-%d %H:%M %Z') }}</time>{% if not loop.last %} · {% endif %}{% endfor %}
     </p>
     {% endif %}
     {% endif %}

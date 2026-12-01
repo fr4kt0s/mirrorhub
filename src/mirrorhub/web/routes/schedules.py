@@ -125,22 +125,28 @@ def _preset_for(cron: str) -> str:
     return next((key for key, (expr, _) in scheduler.PRESETS.items() if expr == cron), "")
 
 
-def _cron_context(expr: str, helper: cronhelp.Helper | None = None) -> dict[str, Any]:
-    """Return what schedules/_cron.html shows: helper, description and next runs."""
+def _cron_context(db: Session, expr: str, helper: cronhelp.Helper | None = None) -> dict[str, Any]:
+    """Return what schedules/_cron.html shows: helper, description and next runs.
+
+    Times are in the schedule time zone; next_runs pairs each run's UTC time (for the
+    browser's local time) with the same time in that zone.
+    """
     expr = expr.strip()
     error = validators.validate_cron(expr)
-    next_runs: list[datetime] = []
+    tz = scheduler.zone(db)
+    next_runs: list[tuple[datetime, datetime | None]] = []
     if not error:
         run = utcnow()
         for _ in range(NEXT_RUNS):
-            run = scheduler.next_after(expr, run)
-            next_runs.append(run)
+            run = scheduler.next_after(expr, run, tz)
+            next_runs.append((run, scheduler.local_time(run, tz)))
     return {
         "expr": expr,
         "helper": helper or cronhelp.parse(expr),
-        "text": "" if error else cronhelp.describe(expr),
+        "text": "" if error else cronhelp.describe(expr, tz.key),
         "next_runs": next_runs,
         "error": error,
+        "zone": tz.key,
     }
 
 
@@ -151,7 +157,9 @@ def _context(db: Session, errors: list[str] | None, values: dict[str, Any]) -> d
         "repos_by_id": {repo.id: repo for repo in repositories},
         "errors": errors or [],
         "values": values,
-        "cron": _cron_context(str(values.get("cron_expr") or "")),
+        "cron": _cron_context(db, str(values.get("cron_expr") or "")),
+        "zone": scheduler.zone_name(db),
+        "zone_names": scheduler.zone_names(),
         **CRON_CHOICES,
     }
 
@@ -208,7 +216,7 @@ async def create(
         preset_label=fields.preset_label,
         enabled=fields.enabled,
         chain_export=fields.chain,
-        next_fire_at=scheduler.next_after(fields.cron),
+        next_fire_at=scheduler.next_after(fields.cron, tz=scheduler.zone(db)),
     )
     db.add(schedule)
     audit.record(
@@ -225,10 +233,36 @@ async def create(
     return RedirectResponse("/schedules", status_code=303)
 
 
+@router.post("/schedules/timezone")
+async def save_timezone(
+    request: Request,
+    user: CurrentUser = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Set the time zone cron expressions are read in; recompute every next run."""
+    form = await request.form()
+    name = str(form.get("timezone") or "").strip()
+    before = scheduler.zone_name(db)
+    if not scheduler.valid_zone(name):
+        return _page(request, db, [f"Unknown time zone {name!r} (use a name like Europe/Berlin)"])
+    recomputed = scheduler.set_zone(db, name)
+    audit.record(
+        db,
+        actor=user.admin.username,
+        ip=client_ip(request),
+        action="settings.schedule_timezone",
+        target_type="setting",
+        target_id=scheduler.ZONE_SETTING,
+        detail={"from": before, "to": name, "schedules_recomputed": recomputed},
+    )
+    return RedirectResponse("/schedules", status_code=303)
+
+
 @router.post("/schedules/cron-helper")
 async def cron_helper(
     request: Request,
     _user: CurrentUser = Depends(require_user),
+    db: Session = Depends(get_db),
 ) -> Response:
     """Re-render the cron field and its helper (htmx).
 
@@ -248,7 +282,7 @@ async def cron_helper(
     return render(
         request,
         "schedules/_cron.html",
-        {"cron": _cron_context(expr, helper), **CRON_CHOICES},
+        {"cron": _cron_context(db, expr, helper), **CRON_CHOICES},
     )
 
 
@@ -290,7 +324,7 @@ async def update(
     schedule.enabled = fields.enabled
     schedule.chain_export = fields.chain
     schedule.preset_label = fields.preset_label
-    schedule.next_fire_at = scheduler.next_after(fields.cron)
+    schedule.next_fire_at = scheduler.next_after(fields.cron, tz=scheduler.zone(db))
     db.add(schedule)
     after = _values_of(schedule)
     changes = {key: [before[key], after[key]] for key in after if before[key] != after[key]}

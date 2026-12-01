@@ -3,6 +3,12 @@
 Runs only inside the web container (single instance). Every tick: fire due schedules,
 dispatch job notifications, check disk thresholds, sweep old logs, expired sessions and
 stale login throttles.
+
+Cron expressions are read in the schedule time zone (setting ``schedule_timezone``,
+an IANA name such as ``Europe/Berlin``; default ``UTC``). Fire times are stored as
+naive UTC like every other time. Across daylight saving changes croniter keeps the
+local wall-clock time; a time that does not exist on the day clocks go forward, or
+exists twice when they go back, follows croniter's handling.
 """
 
 from __future__ import annotations
@@ -11,8 +17,10 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from croniter import croniter
 from sqlmodel import Session, col, select
@@ -38,18 +46,87 @@ PRESETS: dict[str, tuple[str, str]] = {
 TICK_SECONDS = 30.0
 
 
-def next_after(expr: str, after: datetime | None = None) -> datetime:
-    """Return the next time after `after` (default now, UTC) the cron expression fires."""
+ZONE_SETTING = "schedule_timezone"
+DEFAULT_ZONE = "UTC"
+
+
+@lru_cache(maxsize=1)
+def zone_names() -> tuple[str, ...]:
+    """Return the IANA time zone names this system knows, sorted (UTC included)."""
+    return tuple(sorted(available_timezones() | {DEFAULT_ZONE}))
+
+
+def valid_zone(name: str) -> bool:
+    """Return True if `name` is a known IANA time zone."""
+    if name not in zone_names():
+        return False
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return False
+    return True
+
+
+def zone_name(db: Session | None = None) -> str:
+    """Return the configured schedule time zone (UTC if unset or unknown)."""
+    if db is None:
+        with Session(get_engine()) as session:
+            return zone_name(session)
+    value = str(appsettings.get(db, ZONE_SETTING, DEFAULT_ZONE) or DEFAULT_ZONE)
+    return value if valid_zone(value) else DEFAULT_ZONE
+
+
+def zone(db: Session | None = None) -> ZoneInfo:
+    """Return the configured schedule time zone."""
+    return ZoneInfo(zone_name(db))
+
+
+def next_after(expr: str, after: datetime | None = None, tz: ZoneInfo | None = None) -> datetime:
+    """Return the next time after `after` (naive UTC, default now) the expression fires.
+
+    The expression is read in `tz` (default UTC); the result is naive UTC.
+    """
     base = after or utcnow()
-    return cast(datetime, croniter(expr, base).get_next(datetime))
+    if tz is None or tz.key == DEFAULT_ZONE:
+        return cast(datetime, croniter(expr, base).get_next(datetime))
+    local = base.replace(tzinfo=UTC).astimezone(tz)
+    following = cast(datetime, croniter(expr, local).get_next(datetime))
+    return following.astimezone(UTC).replace(tzinfo=None)
+
+
+def local_time(value: datetime | None, tz: ZoneInfo) -> datetime | None:
+    """Convert a stored naive UTC time to an aware time in `tz` (for display)."""
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC).astimezone(tz)
+
+
+def set_zone(db: Session, name: str) -> int:
+    """Store the schedule time zone and recompute every enabled schedule's next run.
+
+    Returns the number of schedules whose next run was recomputed.
+    """
+    if not valid_zone(name):
+        raise ValueError(f"unknown time zone {name!r}")
+    appsettings.set_value(db, ZONE_SETTING, name, commit=False)
+    tz = ZoneInfo(name)
+    changed = 0
+    for schedule in db.exec(select(Schedule)).all():
+        if schedule.enabled:
+            schedule.next_fire_at = next_after(schedule.cron_expr, tz=tz)
+            db.add(schedule)
+            changed += 1
+    db.commit()
+    return changed
 
 
 def ensure_next_fire(db: Session) -> int:
     """Fill in next_fire_at for schedules that were imported without one."""
     filled = 0
+    tz = zone(db)
     for schedule in db.exec(select(Schedule)).all():
         if schedule.next_fire_at is None and schedule.enabled:
-            schedule.next_fire_at = next_after(schedule.cron_expr)
+            schedule.next_fire_at = next_after(schedule.cron_expr, tz=tz)
             db.add(schedule)
             filled += 1
     if filled:
@@ -61,6 +138,7 @@ def fire_due(db: Session, now: datetime | None = None, actor: str = "scheduler")
     """Enqueue jobs for schedules whose next_fire_at has passed."""
     now = now or utcnow()
     created: list[int] = []
+    tz = zone(db)
     schedules = db.exec(
         select(Schedule).where(
             col(Schedule.enabled).is_(True),
@@ -71,7 +149,7 @@ def fire_due(db: Session, now: datetime | None = None, actor: str = "scheduler")
     for schedule in schedules:
         repo = db.get(Repository, schedule.repo_id)
         schedule.last_fire_at = now
-        schedule.next_fire_at = next_after(schedule.cron_expr, now)
+        schedule.next_fire_at = next_after(schedule.cron_expr, now, tz)
         db.add(schedule)
         if repo is None or not repo.enabled:
             continue

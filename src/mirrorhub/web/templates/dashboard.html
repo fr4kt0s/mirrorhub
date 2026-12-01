@@ -30,7 +30,7 @@
         <td>{% if repo %}<strong title="{{ repo.name }}">{{ repo.slug }}</strong>{% else %}<strong>#{{ s.repo_id }}</strong>{% endif %}</td>
         <td data-label="Type"><span class="muted">{{ s.job_type }}</span></td>
         <td data-label="Schedule"><code>{{ s.cron_expr }}</code></td>
-        <td data-label="Next run" class="nowrap">{{ s.next_fire_at | ts }}</td>
+        <td data-label="Next run" class="nowrap">{{ s.next_fire_at | schedule_time }}</td>
       </tr>
     {% else %}
       <tr><td colspan="4" class="muted">Nothing scheduled.</td></tr>
