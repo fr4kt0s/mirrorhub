@@ -909,18 +909,19 @@ The admin can log in with a FIDO2 security key (e.g. a YubiKey) instead of, or i
 
 **Requirements**
 
-- `MIRRORHUB_PUBLIC_ORIGIN` with `https://` and the **host name** the browser uses (e.g. `https://mirrorhub.example.lan:8443`), not an IP address. Keys are bound to that host name: after changing it, register the keys again.
-- A certificate the browser trusts. Browsers refuse security keys on pages with a certificate warning. Without an own CA, trust Caddy's internal root certificate on every admin computer (valid for ten years; Caddy renews the server certificates below it by itself):
+- `MIRRORHUB_PUBLIC_ORIGIN` with `https://` and the **host name** the browser uses (e.g. `https://mirrorhub.example.lan:8443`), not an IP address. Keys are bound to that host name: after changing it, register the keys again. This includes `localhost`: a key registered while MirrorHub is opened as `https://localhost:8443` does not work under another host name later. If MirrorHub will be used from other computers, switch to the final host name first, then register the keys.
+- A certificate the browser trusts. Chrome and Edge (from version 110) and Firefox (from version 140) refuse security keys on pages with a certificate warning, even after "accept the risk". Older versions, and Chrome for `localhost`, may still allow it while the address bar shows "Not secure"; do not rely on that: it lets a man in the middle with a forged certificate relay the key login, and the next browser update may refuse it (in mode "password and security key" only the reset script would get you in then). Without an own CA, trust Caddy's internal **root** certificate on every admin computer (valid for ten years; Caddy renews the server certificates below it by itself, so import the root, not the server certificate shown in the warning):
 
   ```sh
   docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt ./mirrorhub-root.crt
   ```
 
-  - Windows: double-click → *Install certificate* → *Local machine* → *Trusted Root Certification Authorities*.
+  - Chrome (any system, from version 131): open `chrome://certificate-manager` → *Local certificates* → *Custom: Installed by you* → *Trusted Certificates* → *Import*, select `mirrorhub-root.crt`, allow it for websites if asked; restart Chrome completely.
+  - Windows (all browsers except Firefox): double-click → *Install certificate* → *Local machine* → *Trusted Root Certification Authorities*.
   - macOS: Keychain Access → *System* → import, then *Always trust*.
   - Debian/Ubuntu: `sudo cp mirrorhub-root.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`; Firefox: *Settings → Privacy & Security → Certificates → View certificates → Authorities → Import* (or `security.enterprise_roots.enabled`).
 
-  Afterwards `https://<host>:8443` must open without a warning. Over remote desktop sessions the USB key is usually not passed through.
+  Afterwards `https://<host>:8443` must show the lock icon instead of "Not secure". Over remote desktop sessions the USB key is usually not passed through.
 
 **Register** (*Settings → Security keys (FIDO2)*): a name and the **MirrorHub login password** (confirmation, not the key's PIN), *Register key*; then the browser's own dialog asks to touch the key and to enter its FIDO2 PIN, or to set one if the key has none yet. Register at least two keys and keep the spare in a safe place. Each key shows when it was registered and last used; *Remove* needs the password.
 
