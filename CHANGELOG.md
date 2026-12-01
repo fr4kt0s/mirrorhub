@@ -24,6 +24,9 @@ by this number.
 - Schedules in a local time zone: *Schedules → Time zone* (IANA name, default
   UTC); cron expressions keep their local time across summer and winter time,
   next and last runs are shown in that zone (#83).
+- Schedules page grouped by job type: collapsible sections for sync, export
+  and rehash with count, enabled and next run; sorted by repository; the
+  open/closed state is remembered per browser (#85).
 
 ## [0.9.0] - 2026-12-01
 
