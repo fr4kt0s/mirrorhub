@@ -169,12 +169,24 @@ def _page(
     db: Session,
     errors: list[str] | None = None,
     values: dict[str, Any] | None = None,
+    saved: int | None = None,
+    kept: bool = False,
 ) -> Response:
     context = _context(db, errors, values or DEFAULT_VALUES)
     schedules = list(db.exec(select(Schedule).order_by(col(Schedule.id))).all())
     context["schedules"] = schedules
     context["groups"] = _groups(schedules, context["repos_by_id"])
+    context["saved"] = saved
+    context["kept"] = kept
     return render(request, "schedules/list.html", context)
+
+
+def _show_saved(schedule_id: int | None, *, created: bool) -> RedirectResponse:
+    """Return to the list at the saved schedule (and keep a new one's values in the form)."""
+    query = "created" if created else "saved"
+    return RedirectResponse(
+        f"/schedules?{query}={schedule_id}#schedule-{schedule_id}", status_code=303
+    )
 
 
 GROUP_TITLES = {"sync": "Sync", "export": "Export", "rehash": "Rehash"}
@@ -229,11 +241,29 @@ def _edit_page(
 @router.get("/schedules")
 def list_page(
     request: Request,
+    created: int | None = None,
+    saved: int | None = None,
     _user: CurrentUser = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    """Show the schedules and the form for a new one."""
-    return _page(request, db)
+    """Show the schedules and the form for a new one.
+
+    After a save the page marks the saved schedule (``created`` or ``saved``); after
+    creating one, the form starts with that schedule's values so the next one, for
+    example for another repository, needs only the changed fields.
+    """
+    values = None
+    if created is not None:
+        schedule = db.get(Schedule, created)
+        if schedule is not None:
+            values = _values_of(schedule)
+    return _page(
+        request,
+        db,
+        values=values,
+        saved=created if created is not None else saved,
+        kept=values is not None,
+    )
 
 
 @router.post("/schedules")
@@ -269,7 +299,7 @@ async def create(
         commit=False,
     )
     db.commit()
-    return RedirectResponse("/schedules", status_code=303)
+    return _show_saved(schedule.id, created=True)
 
 
 @router.post("/schedules/timezone")
@@ -294,7 +324,7 @@ async def save_timezone(
         target_id=scheduler.ZONE_SETTING,
         detail={"from": before, "to": name, "schedules_recomputed": recomputed},
     )
-    return RedirectResponse("/schedules", status_code=303)
+    return RedirectResponse("/schedules#time-zone", status_code=303)
 
 
 @router.post("/schedules/cron-helper")
@@ -379,7 +409,7 @@ async def update(
         commit=False,
     )
     db.commit()
-    return RedirectResponse("/schedules", status_code=303)
+    return _show_saved(schedule_id, created=False)
 
 
 @router.post("/schedules/{schedule_id}/delete")
