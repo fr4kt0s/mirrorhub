@@ -23,7 +23,7 @@ Carry both files to the receiver, then check them there:
 
 ```sh
 sha256sum -c mirrorhub-importer.pyz.sha256
-python3 mirrorhub-importer.pyz --version    # 0.1.0 (<commit>), same as the sender footer
+python3 mirrorhub-importer.pyz --version    # 0.9.0 (<commit>), same as the sender footer
 install -D -m 0644 mirrorhub-importer.pyz /opt/mirrorhub/mirrorhub-importer.pyz
 ```
 

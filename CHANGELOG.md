@@ -1,0 +1,87 @@
+# Changelog
+
+All notable changes to MirrorHub. Versions follow
+[Semantic Versioning](https://semver.org/):
+
+- **Patch** (`0.9.1`): bug fixes only.
+- **Minor** (`0.10.0`, later `1.1.0`): new features, settings or database
+  migrations that keep existing installations working.
+- **Major** (`2.0.0`): a breaking change of a public interface: the export
+  format (`format_version`, which then changes too), the importer's command
+  line or exit codes, `MIRRORHUB_*` variables or the YAML configuration format.
+- `1.0.0` follows once the acceptance checks (`docs/acceptance-p1.md`) have
+  passed on the real hosts.
+
+The version is shown in the page footer and by `mirrorhub-importer.pyz
+--version`, always with the build commit. Compatibility between sender and
+receiver is decided by the export's `format_version` and the build commit, not
+by this number.
+
+## [0.9.0] - 2026-12-01
+
+First numbered release after 0.1.0: feature complete, acceptance tests on the
+hosts still open. Database revision `0011`, export `format_version` 1.
+
+### Sync
+
+- debmirror, ftpsync, rsync and wget adapters on typed sync plans (#3, #4);
+  ftpsync with optional `ARCH_INCLUDE`/`ARCH_EXCLUDE` (#5, #41); configuration
+  errors fail without retry (#41); `patch` and `ed` for pdiffs (#33).
+- wget: whole tree or file list, architecture filter, Docker CE preset (#51);
+  the complete command shown and editable within an allow list (#56).
+- ftpsync logs in the job log, complete rsync log per job for download (#75);
+  download of the complete log of every job (#80).
+
+### Export (sender)
+
+- Hash cache for unchanged files (#28, #30); each payload file read once and the
+  archive written once, streamed `tar → zstd → parts` (#64); incremental exports
+  read changed files once (#71).
+- Export metadata on the state volume, pickup may move exports (#35); export
+  base from the metadata copies, "incremental since" a chosen export (#44).
+- Repair exports from a receiver's repair request (#68).
+- Rehash job to rebuild the hash cache and find silent changes (#72, #73).
+- `MIRRORHUB_INVENTORY_THREADS` (formerly `MIRRORHUB_EXPORT_WORKERS`, still read
+  with a warning) (#69).
+
+### Importer (receiver)
+
+- One-file importer `mirrorhub-importer.pyz` (#45); build commit shown,
+  warning when sender and importer differ (#46, #59).
+- Tree checks after import and `check` command, differences as files per kind
+  (#47, #48); repair requests and repair-export import (#67).
+- Faster first imports (#57); readable terminal logs (#58); `--log-level`
+  anywhere on the command line (#52); permission check before changing the
+  tree (#63).
+- Web UI (`serve`) and Docker image (#62).
+
+### Web interface
+
+- Modern UI with dark mode (#53), phone layout (#61), dashboard with the next
+  schedules (#55).
+- Schedules: job type sync, export or rehash; edit page; helper that builds the
+  cron expression from frequency, weekdays and time (#72, #74).
+- Optional login with FIDO2 security keys (WebAuthn) (#81).
+
+### Notifications and monitoring
+
+- Delivery outbox with retries and a file channel for the data diode (#36).
+- Checkmk local check for sender and importer events (#40).
+
+### Security and operations
+
+- Proxy headers trusted only from Caddy; login lockout per user and IP (#29,
+  #32); web GUI review fixes, retention, VACUUM and audit purge (#50).
+- Job ids never reused, logs no longer leak between jobs (#39).
+- CI stack smoke test (#34); backups kept out of the checkout (#70).
+- Operations handbook, acceptance checklist and receiver test plan (#49, #50,
+  #65, #66); PEP 257 docstrings, checked by ruff (#76–#79).
+
+### Upgrading from 0.1.0
+
+Back up the database and `export-meta/` first (handbook 2.1). Migrations run on
+start and bring the database to revision `0011`. Build the importer from the
+same commit (`make importer`) and replace it on the receiver; the export format
+is unchanged.
+
+[0.9.0]: https://github.com/fr4kt0s/mirrorhub/releases/tag/v0.9.0

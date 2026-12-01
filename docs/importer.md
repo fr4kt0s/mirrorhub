@@ -29,7 +29,7 @@ only `mirrorhub/__init__.py`, `mirrorhub/verify.py`, `mirrorhub/buildinfo.py`,
 
 Build the importer from the same checkout that runs the sender (`git pull && make
 importer` on the sender host). `--version` shows the commit, for example
-`mirrorhub.importer 0.1.0 (9d2440860609)`; `-dirty` means the checkout had local
+`mirrorhub.importer 0.9.0 (9d2440860609)`; `-dirty` means the checkout had local
 changes. Each export records the sender's commit in `manifest.json`
 (`tool_versions.mirrorhub_commit`); when it differs from the importer's commit, the
 importer logs the warning "importer and sender were built from different commits"
