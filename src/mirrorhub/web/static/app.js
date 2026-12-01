@@ -168,9 +168,18 @@
       }
       details.dataset.rememberReady = "1";
       var key = "mirrorhub.open." + details.getAttribute("data-remember");
+      if (details.hasAttribute("data-force-open")) {
+        // The page points at an entry inside (e.g. the schedule just saved):
+        // keep it open and show that entry, whatever was remembered.
+        details.open = true;
+        var target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+        if (target && details.contains(target)) {
+          target.scrollIntoView({ block: "center" });
+        }
+      }
       try {
         var stored = window.localStorage.getItem(key);
-        if (stored !== null) {
+        if (stored !== null && !details.hasAttribute("data-force-open")) {
           details.open = stored === "1";
         }
       } catch (error) {

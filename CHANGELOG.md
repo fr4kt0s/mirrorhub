@@ -27,6 +27,9 @@ by this number.
 - Schedules page grouped by job type: collapsible sections for sync, export
   and rehash with count, enabled and next run; sorted by repository; the
   open/closed state is remembered per browser (#85).
+- Saving a schedule returns to it instead of the top of the page: its section
+  opens and the row is highlighted; after creating one, the form keeps its
+  values for the next schedule (#86).
 
 ## [0.9.0] - 2026-12-01
 
