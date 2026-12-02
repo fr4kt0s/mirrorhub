@@ -19,7 +19,7 @@ from mirrorhub.importer import events as events_module
 from mirrorhub.importer import webui
 from mirrorhub.importer.cli import main
 from mirrorhub.importer.config import Config, load_config
-from test_importer import ID1, ID2, T1, T2, build_export
+from test_importer import ID1, ID2, T1, T2, build_export, fnode
 
 
 @pytest.fixture
@@ -98,6 +98,14 @@ def test_build_command_for_every_cli_command(setup: tuple[Config, Path]) -> None
         (
             _form(command="check", slug="ubuntu", hash="on", output_dir="/tmp/check"),
             ["check", "--slug", "ubuntu", "--hash", "--output-dir", "/tmp/check"],
+        ),
+        (
+            _form(command="check", slug="ubuntu", index="on"),
+            ["check", "--slug", "ubuntu", "--index"],
+        ),
+        (
+            _form(command="import", scope="slug", slug="ubuntu", index="on"),
+            ["import", "--slug", "ubuntu", "--index"],
         ),
         (_form(command="adopt", slug="ubuntu"), ["adopt", "--slug", "ubuntu", "--auto"]),
         (
@@ -383,6 +391,34 @@ def test_report_page_lists_differences(server: Any, setup: tuple[Config, Path]) 
     )
     assert client.request("GET", "/repos/ubuntu/report/../../x.txt")[0] == 404
     assert "2 differences" in client.request("GET", "/")[2]
+
+
+def test_index_check_on_report_page_overview_and_history(
+    server: Any, setup: tuple[Config, Path]
+) -> None:
+    config, settings = setup
+    packages = (
+        "Package: a\nFilename: pool/a.deb\nSize: 3\n\nPackage: z\nFilename: pool/z.deb\nSize: 1\n\n"
+    )
+    tree = {**T1, "Packages": fnode(packages)}
+    build_export(config.export_dir, "20261101T000000Z", "full", tree)
+    assert main(["--config", str(settings), "import", "--slug", "ubuntu"]) == 0
+    _, client = server()
+    run = _start(client, command="check", slug="ubuntu", index="on")
+    client.wait(run)
+    assert (
+        "# exit code 12 (indices name missing or different files)"
+        in client.request("GET", f"/runs/{run}")[2]
+    )
+
+    page = client.request("GET", "/repos/ubuntu/report")[2]
+    assert "Indices: 1" in page and "missing: pool/z.deb (from Packages)" in page
+    status, _headers, text = client.request("GET", "/repos/ubuntu/report/index.txt")
+    assert status == 200 and text == "missing: pool/z.deb (from Packages)\n"
+    overview = client.request("GET", "/")[2]
+    assert "indices: 1 problem" in overview and "Check indices" in overview
+    history = client.request("GET", "/history?slug=ubuntu")[2]
+    assert "index_check" in history and "indices (check): 1 problem in 2 files named" in history
 
 
 def test_report_page_offers_the_repair_request(server: Any, setup: tuple[Config, Path]) -> None:

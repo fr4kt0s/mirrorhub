@@ -24,10 +24,21 @@ from typing import Any
 from mirrorhub.indexcheck import apt, arch
 from mirrorhub.indexcheck.common import Finding, Inventory, Plan, Progress, Reference, resolve
 
-__all__ = ["Finding", "Plan", "Reference", "Report", "check", "collect", "evaluate"]
+__all__ = [
+    "MESSAGE_PREFIX",
+    "Finding",
+    "Plan",
+    "Reference",
+    "Report",
+    "check",
+    "collect",
+    "evaluate",
+]
 
 # Findings kept in a summary (manifest.json, job message); the count is always complete.
 SUMMARY_LINES = 200
+# Start of Report.message() when something was found (job summaries are matched on it).
+MESSAGE_PREFIX = "repository index check found"
 
 
 @dataclass
@@ -69,7 +80,7 @@ class Report:
         shown = "; ".join(self.lines()[:limit])
         more = len(self.findings) - limit
         suffix = f"; … and {more} more" if more > 0 else ""
-        return f"repository index check found {len(self.findings)} problem(s): {shown}{suffix}"
+        return f"{MESSAGE_PREFIX} {len(self.findings)} problem(s): {shown}{suffix}"
 
 
 def collect(inventory: Inventory, root: Path, progress: Progress | None = None) -> Plan:

@@ -676,6 +676,31 @@ def warn_on_version_mismatch(export: Export) -> bool:
     return True
 
 
+def warn_on_index_findings(export: Export) -> bool:
+    """Warn when the sender published the export despite index check findings.
+
+    The sender's index check (manifest field index_check, mode warn or an "export
+    anyway") found files its indices name but the repository lacks or holds with
+    other contents. The export is applied anyway; clients may fail on those files.
+    Returns True if a warning was logged.
+    """
+    result = export.index_check or {}
+    findings = result.get("findings")
+    if not isinstance(findings, int) or findings <= 0:
+        return False
+    lines = result.get("lines")
+    log_event(
+        logging.WARNING,
+        "export was published despite index check findings",
+        slug=export.slug,
+        export_id=export.export_id,
+        mode=result.get("mode"),
+        findings=findings,
+        first=lines[0] if isinstance(lines, list) and lines else None,
+    )
+    return True
+
+
 def _superseded(export: Export, state: RepoState, options: Options) -> bool:
     """Return True if an unapplied export is older than the last applied one.
 
@@ -764,6 +789,7 @@ def import_export(export_dir: Path, config: Config, options: Options) -> Outcome
         export = load_export(directory, verify_parts_first=options.verify_first)
         check_signature(directory, config.keyring, config.require_signature)
         warn_on_version_mismatch(export)
+        warn_on_index_findings(export)
         store = StateStore(config.state_dir, export.slug)
         target = config.mirror_root / export.slug
 

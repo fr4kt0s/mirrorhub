@@ -5,9 +5,12 @@ full or incremental packages for transfer through an external data diode tool.
 
 ## Release status
 
-Version 0.9.0: feature complete, acceptance tests on the hosts still open; 1.0.0
+Version 0.10.0: feature complete, acceptance tests on the hosts still open; 1.0.0
 follows once `docs/acceptance-p1.md` has passed. Not approved for production
 before that. Versioning rules and the changes per version: CHANGELOG.md.
+
+New here or just need the commands from the sender login to the finished import:
+[docs/quick-start.md](docs/quick-start.md).
 
 Passing unit tests alone does not establish mirror correctness, export
 consistency, secure deployment, or compliance with all project requirements.
@@ -666,6 +669,23 @@ them out of the drop folder and delete them later; moving the whole
 
 Incremental exports use complete manifests and SHA-256 comparisons, not a
 timestamp-only filter.
+
+Before an export is published, and after every sync, MirrorHub checks the
+repository's APT indices (Release, Packages, Sources) and Arch databases
+(`*.db`): every file they name must be present with the size and SHA-256 they
+give (docs/export-contract.md, "Repository index check"). The repository setting
+*Index check before publishing* decides what a finding does:
+
+- `block` (default): the sync is retried while its retry policy has attempts
+  left, then fails; the export is refused. The job log lists every finding. On
+  the failed job's page, *Export anyway* publishes the current state once with
+  the findings recorded in `manifest.json`.
+- `warn`: sync and export succeed; the findings go to the job log, the job
+  summary and `manifest.json`. For upstream repositories that are inconsistent
+  themselves.
+- `off`: no index is read.
+
+On the receiver, `check --index` runs the same check (docs/importer.md).
 
 What MirrorHub keeps on the local state volume:
 

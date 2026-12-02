@@ -256,9 +256,19 @@ filled every digest. Findings: `missing`, `size`, `sha256`, `unparsable`
 (damaged or unsupported index), `unsafe` (path leaves the repository).
 
 The repository setting *Index check before publishing* decides what happens:
-`block` (default) refuses the export, before packing if possible, and the job
-fails with the first findings; `warn` publishes and records them; `off` reads no
-index. A job parameter `index_check` overrides the setting for one run.
+`block` (default) refuses the export, before packing if possible; the job fails
+without retry, its summary shows the first findings and its log all of them (up
+to 1000). `warn` publishes, logs the findings and records them; `off` reads no
+index. A job parameter `index_check` overrides the setting for one run: *Export
+anyway* on the page of a job the check refused queues the same export with
+`warn`.
+
+After every successful sync (not dry runs) the worker runs the same check, on the
+sync inventory of a chained export or on a stat-only inventory (digests from the
+hash cache, nothing hashed). In block mode a finding requeues the sync while its
+retry policy has attempts left, whatever its retryable exit codes, then fails;
+no export is chained. In warn mode the sync succeeds with the findings in its
+summary and log.
 `manifest.json` gets
 
     "index_check": {"mode": "block", "formats": ["apt"], "indices": 7,

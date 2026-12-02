@@ -12,7 +12,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from mirrorhub import buildinfo
+from mirrorhub import buildinfo, indexcheck
 from mirrorhub.importer import events, permissions, progress, repair, tree
 from mirrorhub.importer.adopt import adopt
 from mirrorhub.importer.apply import (
@@ -22,10 +22,16 @@ from mirrorhub.importer.apply import (
     log_tree_check,
     skip_jumped,
 )
-from mirrorhub.importer.check import check_tree
+from mirrorhub.importer.check import check_index, check_tree
 from mirrorhub.importer.checks import EXPORT_ID_RE, SLUG_RE
 from mirrorhub.importer.config import Config, load_config
-from mirrorhub.importer.errors import ConfigError, DriftError, ImporterError
+from mirrorhub.importer.errors import (
+    ChainError,
+    ConfigError,
+    DriftError,
+    ImporterError,
+    IndexFindings,
+)
 from mirrorhub.importer.logs import FORMATS, configure_logging, log_event
 from mirrorhub.importer.state import StateStore
 
@@ -140,6 +146,12 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--discard-staging", action="store_true", help="drop another unfinished import"
     )
+    run.add_argument(
+        "--index",
+        action="store_true",
+        help="afterwards check that every file the APT/Arch indices name is present "
+        "(per repository, on its last applied export; not with --dry-run)",
+    )
 
     status = commands.add_parser("status", parents=[common], help="show receiver state")
     status.add_argument("--slug", help="repository slug (default: all)")
@@ -156,6 +168,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     check.add_argument(
         "--hash", action="store_true", help="also compare SHA-256 (reads every file once)"
+    )
+    check.add_argument(
+        "--index",
+        action="store_true",
+        help="also check that every file the APT/Arch indices name is present (reads the "
+        "index files)",
     )
     check.add_argument(
         "--output-dir",
@@ -520,6 +538,29 @@ def _run_import(config: Config, arguments: argparse.Namespace) -> int:
         verify_first=arguments.verify_first,
     )
     report = arguments.drift_output or config.reports_dir
+    code = _apply(config, arguments, options, report)
+    if not arguments.index or options.dry_run or code not in (0, DriftError.exit_code):
+        return code
+    slugs = (
+        list_slugs(config)
+        if arguments.all_slugs
+        else [Path(os.path.abspath(arguments.export)).parent.name]
+        if arguments.export is not None
+        else [arguments.slug]
+    )
+    for slug in slugs:
+        try:
+            found = _index_after(config, slug, "import", report)
+        except ChainError:
+            continue  # nothing applied yet (--all: a repository with only failed exports)
+        if found and code == 0:  # a differing tree (11) wins
+            code = IndexFindings.exit_code
+    return code
+
+
+def _apply(
+    config: Config, arguments: argparse.Namespace, options: Options, report: Path | None
+) -> int:
     if arguments.export is not None:
         path = Path(os.path.abspath(arguments.export))
         slug = path.parent.name
@@ -580,7 +621,11 @@ def _state_slugs(config: Config) -> list[str]:
 
 
 def _check(config: Config, arguments: argparse.Namespace) -> int:
-    """Exit 0 if every checked tree matches, 11 if one differs, else the worst error."""
+    """Exit 0 if every checked tree matches, else the highest code over the repositories.
+
+    Per repository: 11 if the tree differs, 12 (``--index``) if the tree matches but
+    the indices name missing or different files, or the code of an error.
+    """
     slugs = _state_slugs(config) if arguments.all_slugs else [arguments.slug]
     log_event(logging.DEBUG, "checking trees", slugs=slugs, hashed=arguments.hash)
     if not slugs:
@@ -617,6 +662,10 @@ def _check(config: Config, arguments: argparse.Namespace) -> int:
             )
             print(f"{slug}: report written to {written}")
             _print_request(output_dir, slug)
+        if arguments.index:
+            found = _index_after(config, slug, "check", output_dir)
+            if found and not result.differences:  # a differing tree (11) explains them
+                worst = max(worst, IndexFindings.exit_code)
         if not result.differences:
             print(f"ok {slug}: {result.entries} entries match {result.export_id} ({kind})")
             continue
@@ -634,6 +683,47 @@ def _check(config: Config, arguments: argparse.Namespace) -> int:
         )
         worst = max(worst, DriftError.exit_code)
     return worst
+
+
+def _index_after(config: Config, slug: str, origin: str, directory: Path | None) -> bool:
+    """Run the index check (check/import --index); True if it found something.
+
+    Prints the result, writes <directory>/<slug>/index.txt and an index_check event.
+    """
+    export_id, report = check_index(config, slug)
+    events.emit(
+        "index_check",
+        slug,
+        export_id=export_id,
+        origin=origin,
+        formats=report.formats,
+        indices=report.indices,
+        references=report.references,
+        findings=len(report.findings),
+        counts=report.summary(limit=0)["kinds"],
+    )
+    if directory is not None:
+        written = tree.write_index_report(directory, slug, report.lines())
+        if report.findings:
+            print(f"{slug}: index findings written to {written}")
+    _print_index(slug, report)
+    return bool(report.findings)
+
+
+def _print_index(slug: str, report: indexcheck.Report) -> None:
+    """Print the result of ``check --index`` (the first findings, then a count)."""
+    formats = ", ".join(report.formats) or "no known index format"
+    if report.ok:
+        print(
+            f"index ok {slug}: {report.references} files named by "
+            f"{report.indices} indices ({formats})"
+        )
+        return
+    print(
+        f"index {slug}: {len(report.findings)} problems in {report.references} files named "
+        f"by {report.indices} indices ({formats}):"
+    )
+    _print_differences(report.lines())
 
 
 def _warn_permissions(config: Config, slug: str, directories: list[Path]) -> None:

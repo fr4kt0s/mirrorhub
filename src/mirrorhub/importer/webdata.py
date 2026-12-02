@@ -18,7 +18,7 @@ from mirrorhub.importer import repair
 from mirrorhub.importer.checks import EXPORT_ID_RE, SLUG_RE
 from mirrorhub.importer.config import Config
 from mirrorhub.importer.state import RepoState
-from mirrorhub.importer.tree import REPORT_FILES
+from mirrorhub.importer.tree import INDEX_REPORT, REPORT_FILES
 
 # keys of summary.txt (file names without .txt)
 REPORT_KINDS = tuple(name.removesuffix(".txt") for name in REPORT_FILES.values())
@@ -30,6 +30,7 @@ HISTORY_KINDS = (
     "import_failed",
     "import_superseded",
     "tree_check",
+    "index_check",
     "check_failed",
 )
 
@@ -117,6 +118,8 @@ class EventIndex:
                     entry.tree_hashed = event
             elif kind == "check_failed":
                 entry.check_failed = event
+            elif kind == "index_check":
+                entry.index = event
         return status
 
 
@@ -129,6 +132,7 @@ class RepoStatus:
     tree: dict[str, Any] | None = None
     tree_hashed: dict[str, Any] | None = None
     check_failed: dict[str, Any] | None = None
+    index: dict[str, Any] | None = None  # newest index_check (check/import --index)
 
     def failed_last(self) -> bool:
         """Return True if the newest import attempt failed (no success after it)."""
@@ -180,6 +184,28 @@ def read_report(config: Config, slug: str, limit: int = 1000) -> Report | None:
         if len(lines) > limit:
             report.truncated[kind] = len(lines)
     return report
+
+
+def read_index_report(config: Config, slug: str, limit: int = 1000) -> tuple[list[str], int] | None:
+    """DIR/<slug>/index.txt (check/import --index): first `limit` lines and the total."""
+    if not SLUG_RE.fullmatch(slug):
+        return None
+    try:
+        text = (reports_dir(config) / slug / INDEX_REPORT).read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        return None
+    lines = text.splitlines()
+    return lines[:limit], len(lines)
+
+
+def index_report_file(config: Config, slug: str) -> Path | None:
+    """Path of index.txt for download, only for known slugs."""
+    if not SLUG_RE.fullmatch(slug):
+        return None
+    path = reports_dir(config) / slug / INDEX_REPORT
+    return path if path.is_file() else None
 
 
 def report_file(config: Config, slug: str, kind: str) -> Path | None:

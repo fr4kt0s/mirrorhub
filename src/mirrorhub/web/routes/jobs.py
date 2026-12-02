@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, Form, Query, Request, Response
 from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlmodel import Session, col, select
 
+from mirrorhub import indexcheck
 from mirrorhub.db import get_engine
 from mirrorhub.enums import TERMINAL_JOB_STATUSES, JobStatus, JobType, Tool, Trigger
-from mirrorhub.models import Job
+from mirrorhub.models import Job, Repository
 from mirrorhub.services import jobs as jobsvc
 from mirrorhub.services import logs, repos
 from mirrorhub.web import sse
@@ -151,8 +152,30 @@ def detail(
             "job_log": job.id is not None and logs.job_log_path(job.id).is_file(),
             "rsync_log": _rsync_log(job, repo.slug if repo else None, is_terminal) is not None
             or (job.tool == Tool.FTPSYNC.value and not is_terminal),
+            "export_anyway": _export_anyway(job, repo),
         },
     )
+
+
+def _export_anyway(job: Job, repo: Repository | None) -> dict[str, str] | None:
+    """Form values for "Export anyway" if the index check failed this job; else None.
+
+    Offered for a failed export (same mode and base) and for a sync the index check
+    failed (the repository's export mode); never for repair exports.
+    """
+    if (
+        repo is None
+        or job.status != JobStatus.FAILED.value
+        or not job.error_summary.startswith(indexcheck.MESSAGE_PREFIX)
+        or job.params.get("repair")
+    ):
+        return None
+    if job.type == JobType.EXPORT.value:
+        mode = str(job.params.get("mode") or repo.export_mode)
+        return {"mode": mode, "base": str(job.params.get("base") or "")}
+    if job.type == JobType.SYNC.value:
+        return {"mode": repo.export_mode, "base": ""}
+    return None
 
 
 def _rsync_log(job: Job, slug: str | None, is_terminal: bool) -> Path | None:

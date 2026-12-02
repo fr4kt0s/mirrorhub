@@ -160,17 +160,22 @@ Any CLI command also runs in the container, for example
     in red with its error until the next success;
   - *Tree*: result of the newest tree check (after an import, `check`, `adopt`):
     *matches* or the number of differences per kind, quick or SHA-256 and how long
-    ago, when the last SHA-256 check ran, link to the report;
+    ago, when the last SHA-256 check ran, link to the report; below it the newest
+    index check (*indices ok* or *indices: N problems*);
   - *Pending*: exports in the inbox not applied or superseded yet (links);
-  - buttons *Import*, *Dry run*, *Check*, *Check SHA-256*; link to the history.
-- **History**: imports, failures, superseded exports, tree checks and every import
+  - buttons *Import*, *Dry run*, *Check*, *Check SHA-256*, *Check indices*; link to
+    the history.
+- **History**: imports, failures, superseded exports, tree and index checks and every import
   run (also timer and shell runs, *trigger* `cli`, and runs from the UI, `ui`),
   newest first, per repository or all. Needs `events_dir` in `importer.toml`.
 - **Report** (per repository): the newest difference lists — missing, extra, type,
   size, mtime, symlink target, sha256 — with the export and the time of the
   check, each list downloadable as text. With differences: the **repair request**
   (`repair-<slug>.json` and its `.sha256`) for download, to carry to the sender
-  (see [importer.md](importer.md), "Repairing the tree").
+  (see [importer.md](importer.md), "Repairing the tree"). After an index check
+  (*Check indices*, or *also the indices* in the check and import forms): the
+  findings of `index.txt` with download; a repair request cannot fix them, the
+  sender has to sync and export again.
 - **Export** (per export in the inbox): status (pending, applied, superseded),
   mode, base export and whether it fits the receiver state, creation time, file,
   payload and deletion counts, archive size and parts, signature present, sender
@@ -200,7 +205,7 @@ instead of a full export.
 |---|---|
 | runs of the UI and their output | `<state_dir>/ui-runs/<n>.json` and `<n>.log` (last 200 kept, last 50 shown); kept across restarts |
 | history, last import, failures, tree status | event files in `events_dir` |
-| difference lists | `reports_dir` if set in `importer.toml` (then timer runs write them too), else `<state_dir>/reports`, written by checks and imports started from the UI |
+| difference lists, `index.txt` | `reports_dir` if set in `importer.toml` (then timer runs write them too), else `<state_dir>/reports`, written by checks and imports started from the UI |
 | pending exports, export details | the inbox (`manifest.json`, archive sizes); verified only when imported |
 
 ## Access

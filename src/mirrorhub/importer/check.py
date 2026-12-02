@@ -1,10 +1,12 @@
 """Compare a mirror tree with the inventory of its last applied export.
 
-    python -m mirrorhub.importer --config importer.toml check --slug ubuntu [--hash]
+    python -m mirrorhub.importer --config importer.toml check --slug ubuntu [--hash] [--index]
 
 Finds files deleted, truncated, replaced or added by hand since the last import.
 The quick check reads only file system metadata; --hash also reads every file and
-finds silent corruption. Nothing is changed. Exit code 11 when the tree differs.
+finds silent corruption; --index also reads the repository's APT/Arch indices and
+checks that every file they name is in the inventory (mirrorhub.indexcheck). Nothing
+is changed. Exit code 11 when the tree differs, 12 when only the indices do.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mirrorhub import indexcheck
 from mirrorhub.importer import tree
 from mirrorhub.importer.checks import SLUG_RE, Inventory, load_metadata
 from mirrorhub.importer.config import Config
@@ -85,3 +88,37 @@ def check_tree(config: Config, slug: str, *, hash_contents: bool = False) -> Che
     except OSError as exc:
         raise IoFailure(f"I/O error: {exc}") from exc
     return CheckResult(slug, state.last_export_id, len(inventory), hash_contents, found, walked)
+
+
+def check_index(config: Config, slug: str) -> tuple[str, indexcheck.Report]:
+    """Check the repository's indices against the last applied export's files.json.
+
+    ``check --index`` and ``import --index``: reads the APT/Arch index files in the
+    tree (mirrorhub.indexcheck) and looks every file they name up in the inventory.
+    Together with a matching tree (check_tree), the tree satisfies its indices. Holds
+    the repository lock; changes nothing. Returns (export id, report).
+    """
+    if not SLUG_RE.fullmatch(slug):
+        raise ConfigError(f"invalid slug: {slug!r}")
+    store = StateStore(config.state_dir, slug)
+    target = config.mirror_root / slug
+    try:
+        with store.locked():
+            state = store.load()
+            if state.last_export_id is None:
+                raise ChainError(f"no export has been applied for {slug}; nothing to check")
+            export_id = state.last_export_id
+            report = indexcheck.check(_inventory(config, store, export_id), target)
+    except OSError as exc:
+        raise IoFailure(f"I/O error: {exc}") from exc
+    log_event(
+        logging.WARNING if report.findings else logging.DEBUG,
+        "index check",
+        slug=slug,
+        export_id=export_id,
+        formats=report.formats,
+        indices=report.indices,
+        references=report.references,
+        findings=len(report.findings),
+    )
+    return export_id, report

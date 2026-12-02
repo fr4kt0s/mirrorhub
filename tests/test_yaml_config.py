@@ -281,3 +281,20 @@ repositories:
     response = _post(admin, csrf_token, {"yaml_text": document, "apply": "1"})
     assert "--use-askpass is not allowed" in response.text
     assert _repos() == []
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [("", "block"), ('    index_check: "warn"\n', "warn"), ("    index_check: off\n", "off")],
+)
+def test_import_index_check(admin: TestClient, csrf_token: str, line: str, expected: str) -> None:
+    applied = _post(admin, csrf_token, {"yaml_text": MINIMAL_YAML + line, "apply": "1"})
+    assert applied.status_code == 200
+    assert _repos()[0].index_check == expected
+
+
+def test_import_refuses_an_unknown_index_check(admin: TestClient, csrf_token: str) -> None:
+    text = MINIMAL_YAML + "    index_check: maybe\n"
+    response = _post(admin, csrf_token, {"yaml_text": text, "apply": "1"})
+    assert "index check: block, warn or off" in response.text
+    assert _repos() == []

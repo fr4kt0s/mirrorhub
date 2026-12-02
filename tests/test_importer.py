@@ -722,7 +722,11 @@ def test_zipapp_runs_with_the_standard_library_alone(tmp_path: Path) -> None:
         "mirrorhub/buildinfo.py",
         "mirrorhub/_build.py",
     }
-    assert all(name in top_level or name.startswith("mirrorhub/importer/") for name in files)
+    assert "mirrorhub/indexcheck/apt.py" in files
+    assert all(
+        name in top_level or name.startswith(("mirrorhub/importer/", "mirrorhub/indexcheck/"))
+        for name in files
+    )
 
     inbox = tmp_path / "in"
     build_export(inbox, "20261101T000000Z", "full", T1)

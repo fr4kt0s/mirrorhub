@@ -172,6 +172,8 @@ IMPORTER_SLOTS = {
         ("export_id", "origin", "hashed", "differences", "counts", "entries"),
     ),
     "check_failed": ("check_failed", ("error", "error_kind", "exit_code")),
+    # check --index / import --index; quick tree checks do not clear it
+    "index_check": ("tree_index", ("export_id", "origin", "findings", "counts")),
 }
 
 
@@ -546,8 +548,12 @@ def tree_result(repo: str, entry: dict[str, Any], config: dict[str, Any], now: d
     service = f"MirrorHub tree {repo}"
     last, hashed = entry.get("tree"), entry.get("tree_hashed")
     failed = entry.get("check_failed")
+    indexed = entry.get("tree_index")
     differences = int((last or {}).get("differences") or 0)
+    index_findings = int((indexed or {}).get("findings") or 0)
     metrics = [f"tree_differences={differences}"]
+    if indexed is not None:
+        metrics.append(f"index_findings={index_findings}")
     if last is None:
         if failed is not None:
             text = f"Check FAILED {_ago(failed, now)}: {failed.get('error')}"
@@ -570,6 +576,17 @@ def tree_result(repo: str, entry: dict[str, Any], config: dict[str, Any], now: d
         text = (
             f"Tree differs from {last.get('export_id')} in {differences} places "
             f"({listed}), {checked}; run 'check --output-dir' for the lists"
+        )
+        return Result(int(_option(config, repo, "tree_drift_state")), service, text, metrics)
+
+    if index_findings and indexed is not None:
+        counts = indexed.get("counts") or {}
+        listed = ", ".join(f"{key} {value}" for key, value in sorted(counts.items()))
+        text = (
+            f"Indices of {indexed.get('export_id')} name {index_findings} missing or "
+            f"different files ({listed}), index check ({indexed.get('origin')}) "
+            f"{_ago(indexed, now)}; the sender "
+            "published an inconsistent repository, sync and export again"
         )
         return Result(int(_option(config, repo, "tree_drift_state")), service, text, metrics)
 
@@ -619,7 +636,7 @@ def importer_result(
         parts.append(
             f"last import run ({run.get('scope')}) {_human(run_age)} ago, exit code {code}"
         )
-        if code not in (0, 11):
+        if code not in (0, 11, 12):  # 11/12: the tree service reports them
             status = max(status, WARN)
         if limit and run_age > limit:
             status = max(status, WARN)

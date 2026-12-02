@@ -1,8 +1,9 @@
 """Build the receiver-side importer as one runnable file: mirrorhub-importer.pyz.
 
 The archive holds only what the importer needs (mirrorhub/__init__.py,
-mirrorhub/verify.py, mirrorhub/importer/*.py) and runs with the Python standard
-library alone, so it can be carried through the data diode as a single file:
+mirrorhub/verify.py, mirrorhub/importer/*.py, mirrorhub/indexcheck/*.py) and runs
+with the Python standard library alone, so it can be carried through the data diode
+as a single file:
 
     python3 scripts/build_importer.py [--output dist/mirrorhub-importer.pyz]
     python3 mirrorhub-importer.pyz --config importer.toml import --slug ubuntu
@@ -95,6 +96,9 @@ def build(output: Path) -> Path:
             )
         for path in sorted((SOURCE / "importer").glob("*.py")):
             shutil.copyfile(path, package / "importer" / path.name)
+        (package / "indexcheck").mkdir()
+        for path in sorted((SOURCE / "indexcheck").glob("*.py")):
+            shutil.copyfile(path, package / "indexcheck" / path.name)
         (stage / "__main__.py").write_text(ENTRY_POINT, encoding="utf-8")
 
         for path in [*stage.rglob("*"), stage]:

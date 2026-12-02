@@ -1,20 +1,20 @@
 # MirrorHub – P1 acceptance checklist
 
-As of 23 Nov 2026 (PR #50). Extract from the [operations handbook](operations-handbook.md), section 3.5: only the 45 tests with priority P1, i.e. everything that must hold before production use.
+As of 2 Dec 2026 (0.10.0). Extract from the [operations handbook](operations-handbook.md), section 3.5: only the 47 tests with priority P1, i.e. everything that must hold before production use.
 
 - The IDs (e.g. **G26**) are the same as in the handbook. "see 3.x" refers to the practical tests with commands in the handbook, which also lists the P2/P3 tests.
 - **[test system]**: changes or destroys data. Run only on a test system or with a throwaway repository.
 - `MH` = `python3 /opt/mirrorhub/mirrorhub-importer.pyz --config /etc/mirrorhub/importer.toml`
 - If a result differs, note the date, commit (`--version` or footer) and output.
 
-Recommended order: A → F (sender), then G (receiver), then H (diode), finally I and J.
+Recommended order: A → F (sender), then G (receiver), then H (diode), then I and J, finally K.
 
 Accepted by: ______________________  Date: ____________  Commit: ____________
 
 ## A. Sender: deployment, login, security
 
 - [ ] **A1** `docker compose ps` → all services `healthy`, `init-volumes` `exited (0)`.
-- [ ] **A2** Database revision (1.1 step 5) → `0011`.
+- [ ] **A2** Database revision (1.1 step 5) → `0012`.
 - [ ] **A3** Smoke test → 8/8.
 - [ ] **A4** Commit in the footer and in `web`, `worker` and `worker-export` equals `git rev-parse --short=12 HEAD`:
   `for s in web worker worker-export; do docker compose exec $s python -c "from mirrorhub import buildinfo; print('$s', buildinfo.describe())"; done`
@@ -87,6 +87,11 @@ Accepted by: ______________________  Date: ____________  Commit: ____________
 ## J. Operations and monitoring
 
 - [ ] **J1** `systemctl list-timers mirrorhub-check.timer` → timer active, next run set.
+
+## K. Repository index check (0.10.0)
+
+- [ ] **K1** First sync and export of every kind of repository after the upgrade (handbook 3.8) → `index_check.formats` matches the kind, `references` plausible, `findings` 0; repositories with intended gaps set to `warn`.
+- [ ] **K2** [test system] One package file removed on the sender, export → refused without retry, summary and job log name the file (handbook 3.8).
 
 ---
 

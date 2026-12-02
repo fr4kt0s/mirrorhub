@@ -45,9 +45,10 @@ All examples use `python -m mirrorhub.importer`; with the archive, write
 
     python -m mirrorhub.importer --config importer.toml import --slug ubuntu
     python -m mirrorhub.importer --config importer.toml import --slug ubuntu --dry-run
+    python -m mirrorhub.importer --config importer.toml import --all --index
     python -m mirrorhub.importer --config importer.toml import --export /inbox/ubuntu/<id>
     python -m mirrorhub.importer --config importer.toml status
-    python -m mirrorhub.importer --config importer.toml check --slug ubuntu [--hash] [--output-dir DIR]
+    python -m mirrorhub.importer --config importer.toml check --slug ubuntu [--hash] [--index] [--output-dir DIR]
     python -m mirrorhub.importer --config importer.toml check --all
     python -m mirrorhub.importer --config importer.toml adopt --slug ubuntu --auto [--hash]
     python -m mirrorhub.importer --config importer.toml adopt --slug ubuntu --export-id <id>
@@ -212,6 +213,7 @@ events_keep_days = 30   # older files are deleted on the next run; 0 keeps all
 | `import_failed` | an import failed | `export_id` (if known), `error`, `error_kind`, `exit_code` |
 | `import_adopted` | `adopt` wrote a lost state file | `export_id`, `export_mode` |
 | `tree_check` | after an import (`origin` `import` or `post-check`), `check`, `adopt` | `export_id`, `origin`, `hashed`, `differences`, `counts`, `entries` |
+| `index_check` | `check --index`, `import --index` | `export_id`, `origin` (`check`/`import`), `formats`, `indices`, `references`, `findings`, `counts` |
 | `check_failed` | `check` failed for a repository | `error`, `error_kind`, `exit_code` |
 | `import_run` | every `import` run, also with nothing pending | `scope`, `exit_code`, `duration_s` |
 
@@ -242,6 +244,29 @@ neither needs a return path to the sender:
   not already report, and finds silent corruption with unchanged size and mtime. It
   takes the repository lock, changes nothing and exits with 0 (match) or 11
   (differences). `--all` checks every repository with a state.
+
+**`check --index`** also reads the repository's APT indices (Release, Packages,
+Sources) and Arch databases (`*.db`) in the tree and checks that every file they
+name is in the inventory with the size and SHA-256 they give (the same check the
+sender runs before publishing, see docs/export-contract.md, "Repository index
+check"). Together with a matching tree this shows that clients find every file
+the indices promise. Only the index files are read, no package. It prints the
+first findings, writes all of them to `<reports>/<slug>/index.txt` (one
+`<kind>: <path> (from <index>)` per line, also from `--output-dir`) and an
+`index_check` event. Exit code 12 when the tree matches but the indices name
+missing or different files; such an export was published by the sender in index
+check mode *warn* or with *Export anyway*. A differing tree still gives 11. A
+weekly `check --all --index` costs little more than the quick check.
+
+**`import --index`** runs the same check after importing, once per repository
+(`--all`: every repository in the inbox with a receiver state, also when nothing
+was pending), on its last applied export; report and event as above, `origin`
+`import`. It is skipped for dry runs and when the import itself failed (exit
+other than 0 and 11). Exit 12 when the import succeeded, the tree matches and
+only the indices differ. For an import timer: `import --all --index`.
+
+The importer also warns ("export was published despite index check findings")
+when it imports an export whose `manifest.json` records index check findings.
 
 With `reports_dir` in `importer.toml`, every `check` and every import tree check
 writes these lists there without `--output-dir`/`--drift-output` (a full export's
@@ -453,4 +478,5 @@ copied from elsewhere must belong to the importer's user first (`chown -R`, see
 0 ok or no-op, 2 usage/config, 3 verification, 4 signature, 5 chain/base/gap,
 6 unsafe archive, 7 lock held, 8 tool missing (zstd, gpgv), 9 I/O, permissions or resume needed,
 10 post-check failed, 11 tree differs from the inventory (after an import: the export
-was applied anyway).
+was applied anyway), 12 (`check --index`, `import --index`) the tree matches but its
+indices name missing or different files.

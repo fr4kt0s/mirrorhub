@@ -214,6 +214,8 @@ def build_plan(
         for text_field in ("include_regex", "exclude_regex"):
             value = data[text_field]
             data[text_field] = "" if value is None else str(value)
+        if data["index_check"] is False:  # YAML 1.1 reads a plain off as false
+            data["index_check"] = "off"
         if not isinstance(data["retry_policy"], dict):
             data["retry_policy"] = default_retry_policy()
 

@@ -58,6 +58,8 @@ class Export:
     sender_commit: str | None = None
     # manifest field of a repair export (#43): the request it answers; None otherwise
     repair: dict[str, Any] | None = None
+    # manifest field index_check: the sender's repository index check; None if absent
+    index_check: dict[str, Any] | None = None
 
 
 def safe_relative(value: str) -> bool:
@@ -269,6 +271,9 @@ def load_export(directory: Path, *, verify_parts_first: bool = False) -> Export:
         deleted=deleted,
         sender_commit=_sender_commit(metadata),
         repair=repair,
+        index_check=metadata["index_check"]
+        if isinstance(metadata.get("index_check"), dict)
+        else None,
     )
 
 
