@@ -67,3 +67,9 @@ class DriftError(ImporterError):
     """The mirror tree differs from the inventory of the last applied export."""
 
     exit_code = 11
+
+
+class IndexFindings(ImporterError):
+    """``check --index``: the repository's indices name files that are missing or differ."""
+
+    exit_code = 12

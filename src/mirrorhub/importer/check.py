@@ -1,10 +1,12 @@
 """Compare a mirror tree with the inventory of its last applied export.
 
-    python -m mirrorhub.importer --config importer.toml check --slug ubuntu [--hash]
+    python -m mirrorhub.importer --config importer.toml check --slug ubuntu [--hash] [--index]
 
 Finds files deleted, truncated, replaced or added by hand since the last import.
 The quick check reads only file system metadata; --hash also reads every file and
-finds silent corruption. Nothing is changed. Exit code 11 when the tree differs.
+finds silent corruption; --index also reads the repository's APT/Arch indices and
+checks that every file they name is in the inventory (mirrorhub.indexcheck). Nothing
+is changed. Exit code 11 when the tree differs, 12 when only the indices do.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mirrorhub import indexcheck
 from mirrorhub.importer import tree
 from mirrorhub.importer.checks import SLUG_RE, Inventory, load_metadata
 from mirrorhub.importer.config import Config
@@ -31,6 +34,7 @@ class CheckResult:
     hashed: bool
     differences: list[str] = field(default_factory=list)
     directories: list[Path] = field(default_factory=list)  # walked by the quick check
+    index: indexcheck.Report | None = None  # check --index
 
 
 def _inventory(config: Config, store: StateStore, export_id: str) -> Inventory:
@@ -54,12 +58,16 @@ def _inventory(config: Config, store: StateStore, export_id: str) -> Inventory:
     return metadata.inventory
 
 
-def check_tree(config: Config, slug: str, *, hash_contents: bool = False) -> CheckResult:
+def check_tree(
+    config: Config, slug: str, *, hash_contents: bool = False, index: bool = False
+) -> CheckResult:
     """Compare the repository's tree with the last applied export's files.json.
 
     Holds the repository lock, so no import changes the tree meanwhile. Compares
     type, size, mtime and symlink targets; hash_contents (``check --hash``) also
-    reads and hashes every file. Changes nothing.
+    reads and hashes every file. index (``check --index``) checks the repository's
+    indices against the same inventory: together with a matching tree, the tree
+    satisfies its indices. Changes nothing.
     """
     if not SLUG_RE.fullmatch(slug):
         raise ConfigError(f"invalid slug: {slug!r}")
@@ -82,6 +90,20 @@ def check_tree(config: Config, slug: str, *, hash_contents: bool = False) -> Che
                 found += tree.hash_contents(
                     inventory, target, reported, slug=slug, export_id=export_id
                 )
+            report = indexcheck.check(inventory, target) if index else None
     except OSError as exc:
         raise IoFailure(f"I/O error: {exc}") from exc
-    return CheckResult(slug, state.last_export_id, len(inventory), hash_contents, found, walked)
+    if report is not None:
+        log_event(
+            logging.WARNING if report.findings else logging.DEBUG,
+            "index check",
+            slug=slug,
+            export_id=export_id,
+            formats=report.formats,
+            indices=report.indices,
+            references=report.references,
+            findings=len(report.findings),
+        )
+    return CheckResult(
+        slug, state.last_export_id, len(inventory), hash_contents, found, walked, report
+    )

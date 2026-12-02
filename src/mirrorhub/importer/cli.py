@@ -12,7 +12,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from mirrorhub import buildinfo
+from mirrorhub import buildinfo, indexcheck
 from mirrorhub.importer import events, permissions, progress, repair, tree
 from mirrorhub.importer.adopt import adopt
 from mirrorhub.importer.apply import (
@@ -25,7 +25,7 @@ from mirrorhub.importer.apply import (
 from mirrorhub.importer.check import check_tree
 from mirrorhub.importer.checks import EXPORT_ID_RE, SLUG_RE
 from mirrorhub.importer.config import Config, load_config
-from mirrorhub.importer.errors import ConfigError, DriftError, ImporterError
+from mirrorhub.importer.errors import ConfigError, DriftError, ImporterError, IndexFindings
 from mirrorhub.importer.logs import FORMATS, configure_logging, log_event
 from mirrorhub.importer.state import StateStore
 
@@ -156,6 +156,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     check.add_argument(
         "--hash", action="store_true", help="also compare SHA-256 (reads every file once)"
+    )
+    check.add_argument(
+        "--index",
+        action="store_true",
+        help="also check that every file the APT/Arch indices name is present (reads the "
+        "index files)",
     )
     check.add_argument(
         "--output-dir",
@@ -336,7 +342,15 @@ def _emit_tree_check(
     *,
     hashed: bool,
     entries: int | None = None,
+    index: indexcheck.Report | None = None,
 ) -> None:
+    # with check --index: index_findings (count) and index_counts (per kind)
+    fields: dict[str, object] = {}
+    if index is not None:
+        fields = {
+            "index_findings": len(index.findings),
+            "index_counts": index.summary(limit=0)["kinds"],
+        }
     events.emit(
         "tree_check",
         slug,
@@ -346,6 +360,7 @@ def _emit_tree_check(
         differences=len(found),
         counts=events.count_kinds(found),
         entries=entries,
+        **fields,
     )
 
 
@@ -580,7 +595,11 @@ def _state_slugs(config: Config) -> list[str]:
 
 
 def _check(config: Config, arguments: argparse.Namespace) -> int:
-    """Exit 0 if every checked tree matches, 11 if one differs, else the worst error."""
+    """Exit 0 if every checked tree matches, else the highest code over the repositories.
+
+    Per repository: 11 if the tree differs, 12 (``--index``) if the tree matches but
+    the indices name missing or different files, or the code of an error.
+    """
     slugs = _state_slugs(config) if arguments.all_slugs else [arguments.slug]
     log_event(logging.DEBUG, "checking trees", slugs=slugs, hashed=arguments.hash)
     if not slugs:
@@ -588,7 +607,7 @@ def _check(config: Config, arguments: argparse.Namespace) -> int:
     worst = 0
     for slug in slugs:
         try:
-            result = check_tree(config, slug, hash_contents=arguments.hash)
+            result = check_tree(config, slug, hash_contents=arguments.hash, index=arguments.index)
         except ImporterError as exc:
             _emit_failure("check_failed", slug, exc)
             if not arguments.all_slugs:
@@ -605,6 +624,7 @@ def _check(config: Config, arguments: argparse.Namespace) -> int:
             result.differences,
             hashed=result.hashed,
             entries=result.entries,
+            index=result.index,
         )
         output_dir = arguments.output_dir or config.reports_dir
         if output_dir is not None:
@@ -615,8 +635,15 @@ def _check(config: Config, arguments: argparse.Namespace) -> int:
                 result.differences,
                 hashed=result.hashed,
             )
+            if result.index is not None:
+                tree.write_index_report(output_dir, slug, result.index.lines())
             print(f"{slug}: report written to {written}")
             _print_request(output_dir, slug)
+        if result.index is not None:
+            _print_index(slug, result.index)
+            if result.index.findings and not result.differences:
+                # a differing tree (11) explains index findings on its own
+                worst = max(worst, IndexFindings.exit_code)
         if not result.differences:
             print(f"ok {slug}: {result.entries} entries match {result.export_id} ({kind})")
             continue
@@ -634,6 +661,22 @@ def _check(config: Config, arguments: argparse.Namespace) -> int:
         )
         worst = max(worst, DriftError.exit_code)
     return worst
+
+
+def _print_index(slug: str, report: indexcheck.Report) -> None:
+    """Print the result of ``check --index`` (the first findings, then a count)."""
+    formats = ", ".join(report.formats) or "no known index format"
+    if report.ok:
+        print(
+            f"index ok {slug}: {report.references} files named by "
+            f"{report.indices} indices ({formats})"
+        )
+        return
+    print(
+        f"index {slug}: {len(report.findings)} problems in {report.references} files named "
+        f"by {report.indices} indices ({formats}):"
+    )
+    _print_differences(report.lines())
 
 
 def _warn_permissions(config: Config, slug: str, directories: list[Path]) -> None:

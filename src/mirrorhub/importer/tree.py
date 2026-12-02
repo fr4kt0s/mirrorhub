@@ -189,6 +189,22 @@ def _write(path: Path, text: str) -> None:
     os.replace(temporary, path)
 
 
+INDEX_REPORT = "index.txt"
+
+
+def write_index_report(directory: Path, slug: str, lines: list[str]) -> Path:
+    """Write <directory>/<slug>/index.txt: one index check finding per line, sorted.
+
+    Lines read "<kind>: <path> (from <index>)[: <detail>]"; empty when nothing was
+    found. Written only by ``check --index``; other checks leave it alone.
+    """
+    target = directory / slug
+    target.mkdir(parents=True, exist_ok=True)
+    path = target / INDEX_REPORT
+    _write(path, "".join(f"{_report_line(line)}\n" for line in sorted(lines)))
+    return path
+
+
 def write_report(
     directory: Path,
     slug: str,

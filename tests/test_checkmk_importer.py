@@ -210,6 +210,33 @@ def test_tree_differences_and_check_ages(dirs: tuple[Path, Path, dict[str, Any]]
     assert _lines(config)["MirrorHub tree ubuntu"].startswith("2 ")
 
 
+def test_index_findings_stay_until_the_next_index_check(
+    dirs: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    _, importer, config = dirs
+    common = {"export_id": EXPORT_B, "origin": "check", "hashed": False, "differences": 0}
+    _importer(importer, "i1", 2, "tree_check", **common, index_findings=0, index_counts={})
+    line = _lines(config)["MirrorHub tree ubuntu"]
+    assert line.startswith('0 "MirrorHub tree ubuntu" tree_differences=0|index_findings=0 ')
+
+    _importer(
+        importer,
+        "i2",
+        1,
+        "tree_check",
+        **common,
+        index_findings=2,
+        index_counts={"missing": 1, "size": 1},
+    )
+    _importer(importer, "i3", 0.5, "tree_check", **common)  # quick check, no --index
+    line = _lines(config)["MirrorHub tree ubuntu"]
+    assert line.startswith('1 "MirrorHub tree ubuntu" tree_differences=0|index_findings=2 ')
+    assert f"Indices of {EXPORT_B} name 2 missing or different files (missing 1, size 1)" in line
+
+    _importer(importer, "i4", 0.2, "tree_check", **common, index_findings=0, index_counts={})
+    assert _lines(config)["MirrorHub tree ubuntu"].startswith("0 ")
+
+
 def test_failed_check_and_disabled_services(dirs: tuple[Path, Path, dict[str, Any]]) -> None:
     _, importer, config = dirs
     _importer(importer, "f", 1, "check_failed", error="no export applied", exit_code=5)
