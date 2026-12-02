@@ -293,6 +293,9 @@ Monitor exit codes 11 and 12 (Checkmk: [checkmk.md](checkmk.md)).
 
 ## 5. Going back (rollback)
 
+Often a rollback is not needed: when a new check is the problem, switch it off
+(5.3). That needs no database or Git change and can be undone at any time.
+
 ### 5.1 Sender
 
 Needed only to return to an older version **before** its migrations are on
@@ -355,3 +358,45 @@ imported since then are imported again (their files are the same, the import is
 quick). If the tree changed in a way the state does not reflect, `check` shows
 it; if the tree matches an export in the inbox, `adopt --slug <slug> --auto`
 writes the state for that export instead.
+
+### 5.3 Switch the index check off instead (0.10.0)
+
+The repository index check (0.10.0) can be switched off completely; MirrorHub
+then behaves like 0.9.0, apart from the extra field `index_check` in
+`manifest.json` (`{"mode": "off"}`), which receivers ignore.
+
+**Sender**: every repository → *Index check before publishing* → `off`.
+
+- One by one: **Repositories** → repository → *Edit* → section *Export* → `off`
+  → *Save* (audited).
+- All at once: **Config** → *Download mirrorhub-config.yaml*, set
+  `index_check: "off"` in every repository entry (quoted; plain `off` is read as
+  "false" and also accepted), paste the file under *Import*,
+  tick *Overwrite repositories whose slug already exists*, *Preview changes*,
+  then *Apply changes*.
+
+```sh
+sed -i 's/^\(\s*\)index_check: .*/\1index_check: "off"/' mirrorhub-config.yaml
+grep -c 'index_check: "off"' mirrorhub-config.yaml       # = number of repositories
+```
+
+Running syncs and exports keep the mode they started with; jobs queued with
+*Export anyway* keep `warn`.
+
+**Receiver**: remove `--index` from the import and check timers (and from your
+own scripts); without it the importer neither reads indices nor returns exit
+code 12:
+
+```sh
+sudo grep -rl -- '--index' /etc/systemd/system/mirrorhub-*.service
+sudo sed -i 's/ --index//' /etc/systemd/system/mirrorhub-check.service   # and the import service
+sudo systemctl daemon-reload
+```
+
+Checkmk keeps showing the result of the newest index check of a repository until
+a newer one exists; after switching off, an old WARN stays. Run one
+`$MH check --slug <slug> --index` after the sender has published a consistent
+export, or acknowledge the service.
+
+To switch back on: `block` (or `warn`) per repository, `--index` back into the
+timers.
