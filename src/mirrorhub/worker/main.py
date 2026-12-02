@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import FrameType
+from typing import TextIO
 
 from sqlmodel import Session
 
@@ -315,6 +316,67 @@ def _failed(
     )
 
 
+def _log_writer(handle: TextIO) -> export_engine.Note:
+    """Return a function writing "# <line>" to an open job log."""
+
+    def write(line: str) -> None:
+        handle.write(f"# {line}\n")
+        handle.flush()
+
+    return write
+
+
+def _sync_index_check(
+    job: Job,
+    repo: Repository,
+    settings: Settings,
+    lease: Lease,
+    log_path: Path,
+    snapshot: Path | None,
+) -> str:
+    """Run the index check after a sync; return the job summary ("" if nothing found).
+
+    Raises IndexCheckFailed in block mode (see _index_retry).
+    """
+    with log_path.open("a", encoding="utf-8") as handle:
+        report = export_engine.check_sync(
+            settings, repo, job, lease.export_pulse, _log_writer(handle), snapshot
+        )
+    if report is None or report.ok:
+        return ""
+    return f"sync succeeded; index check (warn): {report.message()}"
+
+
+def _index_retry(
+    claimed: ClaimedJob, worker_id: str, repo: Repository, summary: str, log_path: Path
+) -> None:
+    """Sync again, if allowed, after a sync left a tree that does not satisfy its indices.
+
+    Retries while the repository's retry policy has attempts left (whatever its
+    retryable exit codes), then fails; no export is chained.
+    """
+    policy = dict(repo.retry_policy)
+    retry = retry_policy.attempts_left(policy, claimed.attempt)
+    delay = retry_policy.backoff_seconds(policy, claimed.attempt) if retry else None
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(
+            "# index check failed (mode block); "
+            + (f"syncing again in {delay} s\n" if retry else "no attempts left\n")
+        )
+    log.warning(
+        "sync left an inconsistent tree",
+        extra={"job_id": claimed.id, "retry": retry},
+    )
+    finish(
+        claimed.id,
+        worker_id,
+        status="queued" if retry else "failed",
+        exit_code=None,
+        summary=summary,
+        retry_delay=delay,
+    )
+
+
 def _build_sync_plan(
     job: Job,
     repo: Repository,
@@ -492,11 +554,9 @@ def _execute(
                                     handle.write(f"# {pct:.0f}% {text}\n")
                                     handle.flush()
 
-                            def note(line: str) -> None:
-                                handle.write(f"# {line}\n")
-                                handle.flush()
-
-                            export_id = export_engine.execute(job, repo, settings, pulse, note)
+                            export_id = export_engine.execute(
+                                job, repo, settings, pulse, _log_writer(handle)
+                            )
                             handle.write(f"# published {export_id}\n")
 
                     finish(
@@ -585,11 +645,25 @@ def _execute(
                         lease.export_pulse,
                     )
 
+                summary = ""
+                if not job.dry_run:
+                    try:
+                        summary = _sync_index_check(
+                            job, repo, settings, lease, log_path, snapshot_path
+                        )
+                    except export_engine.IndexCheckFailed as exc:
+                        if snapshot_path is not None:
+                            with contextlib.suppress(OSError):
+                                snapshot_path.unlink()
+                        _index_retry(claimed, worker_id, repo, str(exc), log_path)
+                        return
+
                 finish(
                     claimed.id,
                     worker_id,
                     status="succeeded",
                     exit_code=0,
+                    summary=summary,
                     chain_snapshot=snapshot_path,
                 )
             except ExportCancelled:
@@ -613,9 +687,7 @@ def _execute(
                 # The tree does not satisfy its own indices. Retrying the export cannot
                 # help: sync again, or export anyway (job detail page).
                 with log_path.open("a", encoding="utf-8") as handle:
-                    export_engine.write_findings(
-                        lambda line: handle.write(f"# {line}\n"), exc.report
-                    )
+                    export_engine.write_findings(_log_writer(handle), exc.report)
                     handle.write("# export refused: index check (mode block)\n")
                 log.warning(
                     "export refused by the index check",

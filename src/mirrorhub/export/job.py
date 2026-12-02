@@ -94,6 +94,52 @@ def capture_sync(
     return path
 
 
+def check_sync(
+    settings: Settings,
+    repo: Repository,
+    job: Job,
+    pulse: Pulse,
+    note: Note | None,
+    snapshot: Path | None = None,
+) -> indexcheck.Report | None:
+    """Index check after a successful sync; None if the check is off.
+
+    Uses the sync inventory of a chained export (snapshot, with every digest) or a
+    stat-only inventory (digests from the hash cache only, nothing is hashed), so it
+    finds what an incomplete sync left: missing files and wrong sizes. Findings go to
+    note. Raises IndexCheckFailed in block mode, so the worker can sync again.
+    """
+    mode = _index_mode(job, repo)
+    if mode == IndexCheck.OFF:
+        return None
+    root = settings.data_dir / repo.slug
+    if snapshot is None and (root.is_symlink() or not root.is_dir()):
+        return None  # nothing synced yet (the export refuses such a tree anyway)
+    if snapshot is not None:
+        inventory = manifest.load(snapshot)
+    else:
+        pulse(None, "Inventory for the index check")
+        cache = manifest.load_hash_cache(hash_cache_path(settings, repo.slug))
+        inventory = manifest.snapshot(
+            root, pulse, cache, hash_files=False, threads=settings.inventory_threads
+        )
+    pulse(None, "Checking repository indices")
+    report = indexcheck.check(inventory, root, lambda name: pulse(None, f"Reading index {name}"))
+    log.info(
+        "index check after sync",
+        extra={
+            "slug": repo.slug,
+            "formats": report.formats,
+            "references": report.references,
+            "findings": len(report.findings),
+        },
+    )
+    write_findings(note, report)
+    if mode == IndexCheck.BLOCK and not report.ok:
+        raise IndexCheckFailed(report)
+    return report
+
+
 def _fsync_directory(path: Path) -> None:
     descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
