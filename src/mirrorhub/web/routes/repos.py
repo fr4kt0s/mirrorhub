@@ -82,6 +82,7 @@ def new_page(
             "cleanup_mode": "post",
             "export_mode": "incr",
             "export_format": "tar.zst",
+            "index_check": "block",
         }
     )
     if preset:

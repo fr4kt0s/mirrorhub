@@ -19,6 +19,14 @@ by this number.
 
 ## [Unreleased]
 
+### Export (sender)
+
+- Repository index check before publishing: APT (Release, Packages, Sources,
+  by-hash) and Arch (`*.db`, package signatures) indices are compared with the
+  export's inventory; a missing or different file blocks the export, or only
+  warns, per repository (*Index check before publishing*: block, warn, off). The
+  result is in `manifest.json` (`index_check`). Database revision `0012`.
+
 ### Web interface
 
 - Schedules in a local time zone: *Schedules → Time zone* (IANA name, default
