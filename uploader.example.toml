@@ -1,0 +1,65 @@
+# MirrorHub uploader configuration (TOML). Relative paths are relative to this file.
+# Copy to uploader.toml (git-ignored), chmod 600 if it holds a password.
+# See docs/uploader.md.
+
+# The sender's drop folder (MIRRORHUB_EXPORT_DIR): <slug>/<export-id>/ and _events/.
+source_dir = "/srv/mirrorhub/export"
+
+# Lock and markers of uploaded exports/events. Must be OUTSIDE source_dir.
+state_dir = "/var/lib/mirrorhub-uploader"
+
+# watch: seconds between passes; event files go out within about this time,
+# also while a large export is being uploaded.
+# poll_interval = 5
+
+# Safety against files that are still being written: an export is uploaded only
+# after its .done exists AND neither the directory nor any of its files changed
+# (mtime/ctime) for settle_seconds. Event files need events_settle_seconds.
+# settle_seconds = 60
+# events_settle_seconds = 2
+
+# Also skip files that a process on this host holds open for writing (/proc).
+# Best effort: needs permission to see the writer (root, or the same user).
+# check_open_files = true
+
+# Hash-check every export (mirrorhub.verify: MANIFEST.sha256) before uploading it.
+# Reads each export once more; recommended when the drop folder is on NFS.
+# verify = false
+
+# What happens to an export in the drop folder after a complete upload:
+# "keep" (default, the state marker prevents a second upload), "delete", or
+# "move" to archive_dir/<slug>/<export-id>/ (same filesystem: a rename).
+# after_upload = "keep"
+# archive_dir = "/srv/mirrorhub/uploaded"   # for "move"; outside source_dir and state_dir
+# Delete archived exports this many days after they were moved (default: keep forever).
+# Checked after every pass; fractions are allowed (0.5 = 12 hours).
+# archive_keep_days = 14
+
+# Event files of the "file" notification channel (<source_dir>/_events/).
+# events = true
+# events_after_upload = "keep"   # or "delete"
+
+# Only these repositories (default: all).
+# slugs = ["ubuntu", "debian-security"]
+
+[target]
+type = "ftp"
+host = "diode-in.example.org"
+# port = 21
+user = "mirrorhub"
+# Password: environment MIRRORHUB_UPLOADER_PASSWORD, else password_file, else password.
+password_file = "/etc/mirrorhub/uploader-ftp-password"
+# password = ""
+# Explicit FTPS (AUTH TLS, protected data channel). Strongly recommended.
+tls = true
+# ca_file = "/etc/mirrorhub/ftp-ca.pem"
+# passive = true
+# Remote base directory; exports go to <remote_dir>/<slug>/<export-id>/,
+# event files to <remote_dir>/_events/.
+remote_dir = "/inbox"
+# timeout = 60
+
+# Alternative target: a local directory (NFS mount, USB disk) with the same layout.
+# [target]
+# type = "directory"
+# path = "/mnt/diode-in"

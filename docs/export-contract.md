@@ -45,6 +45,8 @@ Reassemble parts in numeric order before decompression or extraction.
 
 ## Pickup requirements
 
+MirrorHub ships one such tool, the uploader (`docs/uploader.md`).
+
 The pickup tool MUST:
 
 1. Ignore directories ending in .tmp.

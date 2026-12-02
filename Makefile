@@ -1,4 +1,4 @@
-.PHONY: help install-dev lock build up down logs ps lint format typecheck test check smoke root-cert importer importer-image
+.PHONY: help install-dev lock build up down logs ps lint format typecheck test check smoke root-cert importer importer-image uploader
 
 COMPOSE ?= docker compose
 PY := $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
@@ -74,3 +74,7 @@ importer-image:
 	docker build -f Dockerfile.importer \
 		--build-arg MIRRORHUB_COMMIT=$$(git rev-parse --short=12 HEAD 2>/dev/null) \
 		-t mirrorhub-importer .
+
+# Sender-side uploader as one file: dist/mirrorhub-uploader.pyz (+ .sha256), docs/uploader.md.
+uploader:
+	$(PY) scripts/build_uploader.py
