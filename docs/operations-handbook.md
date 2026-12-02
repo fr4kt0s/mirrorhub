@@ -1,6 +1,8 @@
 # MirrorHub – Operations Handbook
 
-As of 23 Nov 2026 (PR #51). Repository: https://github.com/fr4kt0s/mirrorhub. This handbook lives in the repository (`docs/operations-handbook.md`) and describes the code of the same commit.
+As of 2 Dec 2026 (0.10.0). Repository: https://github.com/fr4kt0s/mirrorhub. This handbook lives in the repository (`docs/operations-handbook.md`) and describes the code of the same commit.
+
+The commands of a normal run, from the sender login to the finished import, on one page: [quick-start.md](quick-start.md).
 
 MirrorHub has two parts:
 

@@ -9,6 +9,9 @@ Version 0.10.0: feature complete, acceptance tests on the hosts still open; 1.0.
 follows once `docs/acceptance-p1.md` has passed. Not approved for production
 before that. Versioning rules and the changes per version: CHANGELOG.md.
 
+New here or just need the commands from the sender login to the finished import:
+[docs/quick-start.md](docs/quick-start.md).
+
 Passing unit tests alone does not establish mirror correctness, export
 consistency, secure deployment, or compliance with all project requirements.
 
