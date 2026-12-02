@@ -492,7 +492,11 @@ def _execute(
                                     handle.write(f"# {pct:.0f}% {text}\n")
                                     handle.flush()
 
-                            export_id = export_engine.execute(job, repo, settings, pulse)
+                            def note(line: str) -> None:
+                                handle.write(f"# {line}\n")
+                                handle.flush()
+
+                            export_id = export_engine.execute(job, repo, settings, pulse, note)
                             handle.write(f"# published {export_id}\n")
 
                     finish(
@@ -604,6 +608,25 @@ def _execute(
                     status="cancelled",
                     exit_code=None,
                     summary=what,
+                )
+            except export_engine.IndexCheckFailed as exc:
+                # The tree does not satisfy its own indices. Retrying the export cannot
+                # help: sync again, or export anyway (job detail page).
+                with log_path.open("a", encoding="utf-8") as handle:
+                    export_engine.write_findings(
+                        lambda line: handle.write(f"# {line}\n"), exc.report
+                    )
+                    handle.write("# export refused: index check (mode block)\n")
+                log.warning(
+                    "export refused by the index check",
+                    extra={"job_id": claimed.id, "findings": len(exc.report.findings)},
+                )
+                finish(
+                    claimed.id,
+                    worker_id,
+                    status="failed",
+                    exit_code=None,
+                    summary=str(exc),
                 )
             except (SyncConfigurationError, builders.BuildError) as exc:
                 # The repository configuration cannot produce a runnable plan. Retrying

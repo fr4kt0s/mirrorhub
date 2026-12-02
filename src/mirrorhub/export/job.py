@@ -9,6 +9,7 @@ import platform
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,29 @@ log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 CHECKSUM_EXCLUSIONS = frozenset({"MANIFEST.sha256", "MANIFEST.sha256.sig", ".done"})
+# Finding lines written to the job log; the manifest keeps indexcheck.SUMMARY_LINES.
+LOG_LINES = 1000
+
+Note = Callable[[str], None]
+
+
+class IndexCheckFailed(ExportError):
+    """The repository index check found problems and the mode is block."""
+
+    def __init__(self, report: indexcheck.Report) -> None:
+        super().__init__(report.message())
+        self.report = report
+
+
+def write_findings(note: Note | None, report: indexcheck.Report, limit: int = LOG_LINES) -> None:
+    """Write the findings of an index check to note (the job log), at most limit lines."""
+    if note is None or report.ok:
+        return
+    note(f"index check: {len(report.findings)} problem(s) in {report.references} referenced files")
+    for line in report.lines()[:limit]:
+        note(f"  {line}")
+    if len(report.findings) > limit:
+        note(f"  … and {len(report.findings) - limit} more")
 
 
 def sync_snapshot_path(
@@ -310,12 +334,12 @@ def _index_plan(
         },
     )
     if mode == IndexCheck.BLOCK and not report.ok:
-        raise ExportError(report.message())
+        raise IndexCheckFailed(report)
     return plan
 
 
 def _index_result(
-    mode: str, plan: indexcheck.Plan | None, current: Inventory, slug: str
+    mode: str, plan: indexcheck.Plan | None, current: Inventory, slug: str, note: Note | None
 ) -> dict[str, Any]:
     """Compare again with every digest known; return the manifest field.
 
@@ -326,7 +350,8 @@ def _index_result(
     report = indexcheck.evaluate(plan, current)
     if not report.ok:
         if mode == IndexCheck.BLOCK:
-            raise ExportError(report.message())
+            raise IndexCheckFailed(report)
+        write_findings(note, report)
         log.warning(
             "publishing despite index check findings",
             extra={"slug": slug, "mode": mode, "findings": len(report.findings)},
@@ -358,6 +383,7 @@ def execute(
     repo: Repository,
     settings: Settings,
     pulse: Pulse,
+    note: Note | None = None,
 ) -> str:
     """Build, check and publish one export of the repository; return its export id.
 
@@ -368,8 +394,10 @@ def execute(
     digest, metadata and ``MANIFEST.sha256``, optional signature, a whole-tree check that
     nothing changed meanwhile, then ``.done`` and the database record.
 
-    Raises ExportError if anything is inconsistent; nothing is published then. The
-    pulse callback reports progress and raises to cancel before publication.
+    Raises ExportError if anything is inconsistent; nothing is published then
+    (IndexCheckFailed: the index check found problems in block mode). The pulse
+    callback reports progress and raises to cancel before publication; note receives
+    log lines (index check findings published in warn mode).
     """
     requested = str(job.params.get("mode") or repo.export_mode)
     if requested not in ("full", "incr"):
@@ -487,7 +515,7 @@ def execute(
         parts = [path for path, _digest in part_digests]
         _fill_digests(current, file_digests, stat_keys, cache)
         manifest.save_hash_cache(cache_path, cache)
-        index_result = _index_result(index_mode, index_plan, current, repo.slug)
+        index_result = _index_result(index_mode, index_plan, current, repo.slug, note)
         if expected_inventory is not None and expected_inventory != current:
             raise ExportError("repository changed after sync; run sync and export again")
         manifest.save(temporary / "files.json", current)

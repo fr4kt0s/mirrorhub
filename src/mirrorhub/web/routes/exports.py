@@ -77,6 +77,9 @@ async def start(
     if mode not in ("full", "incr"):
         return Response("mode must be full or incr", status_code=400)
     base = str(form.get("base") or "").strip() or None
+    index_check = str(form.get("index_check") or "").strip() or None
+    if index_check not in (None, "warn"):
+        return Response("index_check must be warn", status_code=400, media_type="text/plain")
     if base is not None and mode != "incr":
         return Response(
             "an export since an earlier export is always incremental",
@@ -91,6 +94,7 @@ async def start(
             actor=user.admin.username,
             ip=client_ip(request),
             base_export_id=base,
+            index_check=index_check,
         )
     except ExportError as exc:
         return Response(str(exc), status_code=400, media_type="text/plain")
