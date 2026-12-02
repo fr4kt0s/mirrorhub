@@ -73,6 +73,18 @@ jobs:
             dist/mirrorhub-importer.pyz.sha256
           if-no-files-found: error
 
+      - name: Build sender uploader
+        run: .venv/bin/python scripts/build_uploader.py
+
+      - name: Upload sender uploader
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirrorhub-uploader
+          path: |
+            dist/mirrorhub-uploader.pyz
+            dist/mirrorhub-uploader.pyz.sha256
+          if-no-files-found: error
+
       - name: Validate Compose file
         run: |
           cp .env.example .env

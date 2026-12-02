@@ -19,6 +19,17 @@ by this number.
 
 ## [Unreleased]
 
+### Uploader (sender)
+
+- New pickup tool `mirrorhub-uploader.pyz` (`make uploader`, standard library
+  only, config `uploader.example.toml`): uploads exports after `.done` and event
+  files immediately to an FTP/FTPS server or a local directory. Waits until files
+  are quiet (mtime and ctime, `settle_seconds`) and not open for writing, checks
+  each file against a snapshot before and after the upload, copies files as they
+  are with a size check and `.done` last; keeps per-slug order, sends aborted
+  uploads again completely, optional hash check and delete/move after upload,
+  archive with retention (`archive_keep_days`) (docs/uploader.md).
+
 ## [0.10.0] - 2026-12-02
 
 Repository index check on sender and receiver. Database revision `0012`, export

@@ -746,6 +746,16 @@ sender and upload them under *Exports → Repair export*: the repair export rese
 only those files and removes extra ones, no full export needed
 (`docs/export-contract.md`, "Repair exports").
 
+### Uploader on the sender
+
+`make uploader` builds `dist/mirrorhub-uploader.pyz` (plus `.sha256`), a pickup
+tool for the drop folder that needs only the Python standard library: it uploads
+event files (`_events/`) immediately and each export once its `.done` exists and
+nothing in it changed for `settle_seconds`, to an FTP/FTPS server (or a local
+directory). Files are copied as they are (no temporary names), size-checked,
+`.done` goes last; an aborted upload is sent again completely. Configuration: `uploader.example.toml`; details, safety checks and a
+systemd unit: [docs/uploader.md](docs/uploader.md).
+
 ### Importer on the receiver
 
 The receiver needs only the importer, not the application. `make importer` builds
