@@ -34,8 +34,8 @@ After the merge, back to `master`:
 git switch master && git pull
 ```
 
-The branch adds database migration `0012`. Going back to an older `master`
-before the merge means going back to the database backup from step 1.2.
+The branch adds database migration `0012`. Back up first (1.2, 3.2); going back
+to an older version before the merge is described in section 5.
 
 ## 1. Sender
 
@@ -46,15 +46,45 @@ ssh <admin>@<host>
 cd <checkout>
 ```
 
-### 1.2 Back up, update, start
+### 1.2 Back up
+
+Before every update, always before a new migration. The database is copied
+consistently with `mirrorhub.backup` (never copy the live `mirrorhub.sqlite3`); the
+export metadata (`export-meta/`) belongs to it: without it the next export after a
+restore has to be a full export. Everything goes to a directory **outside** the
+checkout, then off the host.
 
 ```sh
-D=$(date +%Y%m%d)
-docker compose exec web python -m mirrorhub.backup /var/lib/mirrorhub/db/mirrorhub.sqlite3 /var/lib/mirrorhub/backups/mirrorhub-$D.sqlite3
-mkdir -p ~/mirrorhub-backups
-docker compose cp web:/var/lib/mirrorhub/backups/mirrorhub-$D.sqlite3 ~/mirrorhub-backups/
-docker compose cp web:/var/lib/mirrorhub/export-meta ~/mirrorhub-backups/export-meta-$D
+D=$(date +%Y%m%d-%H%M)
+B=~/mirrorhub-backups/$D
+mkdir -p $B && chmod 700 ~/mirrorhub-backups
 
+# database (consistent copy inside the state volume, then out of the container)
+docker compose exec web python -m mirrorhub.backup /var/lib/mirrorhub/db/mirrorhub.sqlite3 /var/lib/mirrorhub/backups/mirrorhub-$D.sqlite3
+docker compose cp web:/var/lib/mirrorhub/backups/mirrorhub-$D.sqlite3 $B/
+
+# export metadata, application secret, GPG keys (incl. the signing key)
+docker compose cp web:/var/lib/mirrorhub/export-meta $B/export-meta
+docker compose cp web:/var/lib/mirrorhub/secret_key $B/secret_key   # absent if MIRRORHUB_SECRET_KEY is set
+docker compose cp web:/gnupg $B/gnupg
+
+# configuration and the code version this backup belongs to
+cp .env $B/env && chmod 600 $B/env
+git rev-parse HEAD > $B/commit
+
+# check
+sqlite3 $B/mirrorhub-$D.sqlite3 "pragma integrity_check"         # ok (needs sqlite3 on the host)
+ls -la $B
+```
+
+Copy `$B` to protected storage off the Docker host (encrypted: it holds the
+secret and the signing key), e.g. `rsync -a $B/ <backup-host>:mirrorhub/$D/`.
+The internal CA lives in the Caddy volume; it only needs a backup if clients must
+keep trusting it after a rebuild of the host (README, "Backup").
+
+### 1.3 Update and start
+
+```sh
 # new variables in .env.example? Lines with "<" are missing in .env (defaults apply)
 diff <(grep -o '^[A-Z_]*=' .env.example | sort) <(grep -o '^[A-Z_]*=' .env | sort)
 
@@ -71,12 +101,12 @@ docker compose exec web python -c "from mirrorhub import buildinfo; print(buildi
 MIRRORHUB_URL=https://<host>:<port> sh scripts/smoke_test.sh     # 8/8
 ```
 
-### 1.3 Log in to the web interface
+### 1.4 Log in to the web interface
 
 Open `https://<host>:<port>` (exactly `MIRRORHUB_PUBLIC_ORIGIN`) and log in as
 `admin`. The footer shows version and commit; it must match `git rev-parse` above.
 
-### 1.4 Keys and repository
+### 1.5 Keys and repository
 
 1. **Keys**: upload the archive key of the upstream (e.g. the Ubuntu or Debian
    archive keyring), or import a keyring package.
@@ -91,9 +121,9 @@ Open `https://<host>:<port>` (exactly `MIRRORHUB_PUBLIC_ORIGIN`) and log in as
    - `off`: indices are not read.
 
    For the first run of each kind of repository, use `warn` and look at the result
-   (1.6), then switch to `block`.
+   (1.7), then switch to `block`.
 
-### 1.5 Sync
+### 1.6 Sync
 
 **Jobs** → *Start a sync* → *Start sync* next to the repository (or *Dry run*
 first). The job page shows the live log; at the end of a sync the index check
@@ -105,11 +135,11 @@ writes `index check: …` lines if it finds something.
 - `failed` with that summary → all attempts used. Fix the cause (filter,
   upstream) and sync again, or publish anyway: *Export anyway* on the job page.
 
-### 1.6 Export
+### 1.7 Export
 
 **Exports** → *Incremental export* (the first export of a repository is always
 full) or *Full export*. With *Queue an export after a successful sync* this
-happens on its own after 1.5.
+happens on its own after 1.6.
 
 - `succeeded`: the export lies in the drop folder,
   `HOST_EXPORT_DIR/<slug>/<export-id>/` with `.done` (default
@@ -128,7 +158,7 @@ docker compose exec worker-export python -c 'import json,sys; print(json.dumps(j
 Expected: `formats` `["apt"]` or `["arch"]`, `references` in the thousands for
 distribution mirrors, `findings` 0.
 
-### 1.7 Build the importer
+### 1.8 Build the importer
 
 Only when the importer changed (new version or commit), from the same checkout:
 
@@ -155,14 +185,10 @@ rsync -a $E/.done <receiver>:/srv/mirrorhub/inbox/<slug>/<export-id>/
 
 ## 3. Receiver
 
-### 3.1 Log in and install the importer
+### 3.1 Log in
 
 ```sh
 ssh <admin>@<receiver>
-cd /opt/mirrorhub
-sudo cp /path/from/diode/mirrorhub-importer.pyz* .     # when a new one arrived
-sha256sum -c mirrorhub-importer.pyz.sha256             # OK
-python3 mirrorhub-importer.pyz --version               # commit = sender footer
 ```
 
 Shorthand for the rest (run every importer command as the same user, here
@@ -174,7 +200,39 @@ MH="sudo -u mirrorhub python3 /opt/mirrorhub/mirrorhub-importer.pyz --config /et
 
 First installation (directories, user, `importer.toml`): handbook 1.2.
 
-### 3.2 Import
+### 3.2 Back up the receiver state
+
+Before replacing the importer. The receiver has no database: its state is the
+state directory (last applied export per repository, history, inventory copies),
+the configuration and the importer file itself. The mirror tree is not part of it
+(it can be rebuilt from a full export).
+
+```sh
+D=$(date +%Y%m%d-%H%M)
+B=~/mirrorhub-importer-backups/$D
+mkdir -p $B && chmod 700 ~/mirrorhub-importer-backups
+$MH status > $B/status.txt                               # for comparison after a restore
+sudo tar -czf $B/state.tgz -C /var/lib/mirrorhub-importer .
+sudo cp -a /etc/mirrorhub $B/etc-mirrorhub
+cp -a /opt/mirrorhub/mirrorhub-importer.pyz /opt/mirrorhub/mirrorhub-importer.pyz.sha256 $B/
+sudo tar -tzf $B/state.tgz | head                        # readable
+```
+
+Do not run an import while the backup is taken (stop your import timer, or check
+`systemctl list-timers`).
+
+### 3.3 Install a new importer
+
+Only when a new `mirrorhub-importer.pyz` arrived:
+
+```sh
+cd /opt/mirrorhub
+sudo cp /path/from/diode/mirrorhub-importer.pyz /path/from/diode/mirrorhub-importer.pyz.sha256 .
+sha256sum -c mirrorhub-importer.pyz.sha256             # OK
+python3 mirrorhub-importer.pyz --version               # commit = sender footer
+```
+
+### 3.4 Import
 
 ```sh
 $MH status                                   # state per repository
@@ -186,7 +244,7 @@ $MH status --slug <slug>
 `--index` checks after the import that every file the repository's indices name
 is in the tree. `import --all --index` does every repository in the inbox.
 
-### 3.3 Check
+### 3.5 Check
 
 ```sh
 $MH check --slug <slug> --index --output-dir /var/lib/mirrorhub-reports; echo "exit $?"
@@ -206,7 +264,7 @@ $MH check --slug <slug> --hash               # also SHA-256 of every file (slow,
 
 All codes: [importer.md](importer.md#exit-codes).
 
-### 3.4 Web UI (optional)
+### 3.6 Web UI (optional)
 
 ```sh
 $MH serve --listen 127.0.0.1:8080            # or the systemd unit from importer-ui.md
@@ -215,7 +273,7 @@ $MH serve --listen 127.0.0.1:8080            # or the systemd unit from importer
 Per repository: *Import*, *Dry run*, *Check*, *Check SHA-256*, *Check indices*;
 the report page shows difference lists, index findings and the repair request.
 
-### 3.5 Automate
+### 3.7 Automate
 
 Import and check timers (handbook 1.2 step 6) with these commands:
 
@@ -232,3 +290,68 @@ Monitor exit codes 11 and 12 (Checkmk: [checkmk.md](checkmk.md)).
 - Receiver: `import` exit 0, `check --index` exit 0, `status` shows the new export
   as the last applied one, clients install from the mirror (`apt update`,
   `pacman -Sy`).
+
+## 5. Going back (rollback)
+
+### 5.1 Sender
+
+Needed only to return to an older version **before** its migrations are on
+`master` (e.g. after testing a pull request). Exports published in between stay
+in the drop folder and in `export-meta/`; the receiver may already have them.
+
+```sh
+cd <checkout>
+B=~/mirrorhub-backups/<date-time>                       # the backup from 1.2
+cat $B/commit                                           # code version of the backup
+
+# put the database file into the state volume while web still runs
+docker compose cp $B/mirrorhub-*.sqlite3 web:/var/lib/mirrorhub/backups/restore.sqlite3
+
+# stop, replace the database (without running migrations), switch the code back
+docker compose stop web worker worker-export
+docker compose run --rm --no-deps -e MIRRORHUB_ROLE=restore web sh -c \
+  'cd /var/lib/mirrorhub/db && rm -f mirrorhub.sqlite3-wal mirrorhub.sqlite3-shm && cp ../backups/restore.sqlite3 mirrorhub.sqlite3'
+git switch master                                       # or: git switch --detach $(cat $B/commit)
+docker compose build
+docker compose up -d --remove-orphans
+docker compose ps
+```
+
+Then check the database revision (1.3) — it must be the backup's (before 0.10.0:
+`0011`) — and add exports published since the backup to the history again:
+
+```sh
+docker compose exec web python -m mirrorhub.export.reconcile --dry-run
+docker compose exec web python -m mirrorhub.export.reconcile
+```
+
+Repository settings changed since the backup are lost; settings that did not
+exist in the older version (e.g. *Index check before publishing*) simply
+disappear. Rebuild the importer (`make importer`) only if the receiver should go
+back too.
+
+### 5.2 Receiver
+
+```sh
+B=~/mirrorhub-importer-backups/<date-time>              # the backup from 3.2
+sudo cp -a $B/mirrorhub-importer.pyz $B/mirrorhub-importer.pyz.sha256 /opt/mirrorhub/
+cd /opt/mirrorhub && sha256sum -c mirrorhub-importer.pyz.sha256 && python3 mirrorhub-importer.pyz --version
+$MH status                                              # usually enough: the state format is unchanged
+```
+
+Restore the state directory only if it is damaged or the test changed it in a
+way the older importer cannot read:
+
+```sh
+sudo systemctl stop mirrorhub-check.timer                # and your import timer, if any
+sudo find /var/lib/mirrorhub-importer -mindepth 1 -delete
+sudo tar -xzf $B/state.tgz -C /var/lib/mirrorhub-importer
+sudo chown -R mirrorhub: /var/lib/mirrorhub-importer
+$MH status | diff $B/status.txt -                       # as before the test
+```
+
+A restored state names the export that was applied at backup time; exports
+imported since then are imported again (their files are the same, the import is
+quick). If the tree changed in a way the state does not reflect, `check` shows
+it; if the tree matches an export in the inbox, `adopt --slug <slug> --auto`
+writes the state for that export instead.
