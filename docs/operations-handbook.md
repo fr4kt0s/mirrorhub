@@ -61,7 +61,7 @@ Run all commands in the project directory on the Docker host.
    docker compose ps          # all healthy, init-volumes "exited (0)"
    ```
 
-5. Check the database revision (must match the newest file in `migrations/versions`, currently `0011`):
+5. Check the database revision (must match the newest file in `migrations/versions`, currently `0012`):
 
    ```sh
    docker compose exec web python -c "import sqlite3; print(sqlite3.connect('/var/lib/mirrorhub/db/mirrorhub.sqlite3').execute('select version_num from alembic_version').fetchone()[0])"
@@ -292,12 +292,12 @@ Starting point: the receiver is current, `status` shows the newest export as `la
 - `MH` is the shorthand from 4.2. `<slug>` stands for a small test repository.
 - Each test is followed by the expected result (→). If it differs, note the date, commit (`--version` or footer) and output.
 
-The practical tests 3.1–3.4, 3.6 and 3.7 are referenced here, not repeated. The P1 tests alone, as a printable sign-off sheet: [`acceptance-p1.md`](acceptance-p1.md).
+The practical tests 3.1–3.4 and 3.6–3.8 are referenced here, not repeated. The P1 tests alone, as a printable sign-off sheet: [`acceptance-p1.md`](acceptance-p1.md).
 
 #### A. Sender: deployment, login, security
 
 - [ ] **A1** (P1) `docker compose ps` → all services `healthy`, `init-volumes` `exited (0)`.
-- [ ] **A2** (P1) Database revision (1.1 step 5) → `0011`.
+- [ ] **A2** (P1) Database revision (1.1 step 5) → `0012`.
 - [ ] **A3** (P1) Smoke test → 8/8.
 - [ ] **A4** (P1) Commit in the footer and in `web`, `worker` and `worker-export` equals `git rev-parse --short=12 HEAD`:
   `for s in web worker worker-export; do docker compose exec $s python -c "from mirrorhub import buildinfo; print('$s', buildinfo.describe())"; done`
@@ -531,6 +531,17 @@ Repair export (#43)
 - [ ] **J7** (P3) Checkmk check (#40) on the receiver: evaluates exit code 11 and `summary.txt`.
 - [ ] **J8** (P3) Look at the database size and its free share now and then (commands in 4.4).
 - [ ] **J9** (P3, from PR #50) [test system] Audit purge as in 4.5: `--dry-run` shows the count; the real run writes the archive, leaves only younger entries plus `audit.purge`; `--older-than-days 30` is refused; afterwards a `DELETE FROM audit_log` is still rejected ("append-only").
+- [ ] **J10** (P2, 0.10.0) Receiver timer for `check` runs with `--index` (`check --all --index`); exit 12 is reported like 11.
+
+#### K. Repository index check (0.10.0, see 3.8)
+
+- [ ] **K1** (P1) First sync and export of every kind of repository after the upgrade (3.8, first item) → `index_check.formats` matches the kind, `references` plausible, `findings` 0; repositories with intended gaps set to `warn`.
+- [ ] **K2** (P1) [test system] One package file removed on the sender, export → refused without retry, summary and job log name the file (3.8).
+- [ ] **K3** (P2) [test system] *Export anyway* on the refused job → export published, `manifest.json` `index_check.mode` `warn`, `findings` 1.
+- [ ] **K4** (P2) [test system] Sync of a repository with a removed package file (wget repository: file deleted after the download, or a too narrow include filter), *block*, 2 attempts → first attempt requeued ("syncing again"), second `failed`; no export queued; *Export anyway* on the sync job.
+- [ ] **K5** (P2) Repository on *warn* with a known gap → sync and export `succeeded`, summary `index check (warn): …`.
+- [ ] **K6** (P2) Receiver: `import` of the export from K3 → warning "published despite index check findings"; `check --index` → exit 12, `index.txt` lists the file; importer web UI shows *indices: 1 problem* and the list on the report page.
+- [ ] **K7** (P3) Checkmk tree service on the receiver after K6 → WARN "Indices of … name 1 missing or different files", metric `index_findings=1`; after a clean `check --index` OK again.
 
 ### 3.6 User and permissions (receiver, PR #63)
 
@@ -586,7 +597,45 @@ Do not import another export of the repository between steps 1 and 4 (exit 5: ba
 
   Expected: exit 11; `resend` lists the two files, `delete` the extra file. After upload, repair export and import: exit 0, `check` exit 0, the request is gone, the moved file is back with its original content.
 
-### 3.8 Other open items
+### 3.8 Repository index check (sender and receiver, #87, #88, 0.10.0)
+
+After a sync and before every export, the sender checks that every file the APT indices (Release, Packages, Sources, by-hash) and Arch databases (`*.db`, package signatures) name is present with its size and SHA-256 (export contract, "Repository index check"). The repository setting *Index check before publishing* is `block` after the upgrade:
+
+- **block**: a sync that leaves an inconsistent tree is synced again while its retry policy has attempts left, then fails; no export is chained. An export is refused without retry. Summary and job log list the findings; the job page offers *Export anyway* (one export with `warn`).
+- **warn**: sync and export succeed; findings in the job log, the summary and `manifest.json` (`index_check`). For repositories that are inconsistent on purpose, e.g. wget mirrors whose filter drops source packages or parts of `pool/` but keeps the indices that name them.
+- **off**: no index is read.
+
+Receiver: `check --index` and `import --index` run the same check on the last applied inventory; exit 12 when the tree matches but the indices do not (an export the sender published with `warn` or *Export anyway*). Findings: `<reports>/<slug>/index.txt`, event `index_check`, importer web UI (*Check indices*, report page), Checkmk tree service.
+
+- [ ] First run after the upgrade, per kind of repository (debmirror/ftpsync APT, Arch rsync, every wget APT mirror):
+
+  1. Temporarily set *Index check before publishing* to **warn**, sync with a chained export.
+  2. Job log of the sync: `index check:` lines (if any); job summary.
+  3. `manifest.json` of the export (drop folder or `export-meta/<slug>/<id>/`):
+
+     ```sh
+     python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["index_check"], indent=1))' manifest.json
+     ```
+
+  Expected: `formats` names the repository's kind (`apt` or `arch`); `references` is in the thousands for distribution mirrors (Ubuntu: tens of thousands), not 0; `findings` 0. Set the repository back to **block**. Findings that are not real gaps (a filter, a parser error): keep **warn** and report the first lines of the job log.
+- [ ] Practical test block / Export anyway [test system], with a small APT or Arch test repository:
+
+  ```sh
+  docker compose exec worker sh -c 'mv /data/<slug>/<path of one .deb or .pkg.tar.zst> /tmp/'
+  ```
+
+  Export the repository on the *Exports* page. Expected: job `failed`, attempt 1 of n (no retry), summary `repository index check found 1 problem(s): missing: …`, job log `export refused: index check (mode block)`. *Export anyway (incr)* on the job page → new job `succeeded`; `manifest.json` → `index_check.mode` `warn`, `findings` 1. Move the file back.
+- [ ] Practical test receiver, with the export from the previous test:
+
+  ```sh
+  $MH import --slug <slug>; echo "exit $?"                       # warning "published despite index check findings"
+  $MH check --slug <slug> --index --output-dir /var/lib/mirrorhub-reports; echo "exit $?"
+  cat /var/lib/mirrorhub-reports/<slug>/index.txt
+  ```
+
+  Expected: import exit 0 with the warning; check exit 12, `index.txt` names the moved file. After the next regular export (file back on the sender) and its import: `check --index` exit 0.
+
+### 3.9 Other open items
 
 - [ ] Existing acceptance checks from the README (container health, proxy trust, signing keys, export chain after pickup, drop folder cleanup).
 - [ ] Checkmk (#40, merged): install and test the local check on the receiver per `checkmk.md` sections 4–6; short test in `test-receiver-importer.md` section 6 (6.1, 6.2); J7.
@@ -649,6 +698,7 @@ Report files from `--output-dir` / `--drift-output` in `DIR/<slug>/`: `missing.t
 | 9 | I/O error, missing permissions (see 3.6) or interrupted import |
 | 10 | post-check failed / `adopt` finds differences |
 | 11 | tree differs from the file list (after an import: the export was still applied) |
+| 12 | `check --index` / `import --index`: the tree matches, but its indices name missing or different files (the sender published with `warn` or *Export anyway*) |
 
 ### 4.4 Database: cleanup, size and VACUUM (sender)
 

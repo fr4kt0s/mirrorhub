@@ -19,9 +19,17 @@ by this number.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-02
+
+Repository index check on sender and receiver. Database revision `0012`, export
+`format_version` 1 (unchanged; `manifest.json` gains the optional field
+`index_check`), importer exit code 12 added. New repositories and existing ones
+after the upgrade use *block*: check the first syncs and exports, and set
+repositories that are inconsistent on purpose (filtered wget mirrors) to *warn*.
+
 ### Export (sender)
 
-- Repository index check before publishing: APT (Release, Packages, Sources,
+- Repository index check before publishing (#87, #88): APT (Release, Packages, Sources,
   by-hash) and Arch (`*.db`, package signatures) indices are compared with the
   export's inventory; a missing or different file blocks the export, or only
   warns, per repository (*Index check before publishing*: block, warn, off). The
@@ -33,13 +41,16 @@ by this number.
 
 ### Importer (receiver)
 
-- `check --index`: the repository index check against the last applied
-  inventory; `index.txt` report, `index_findings` in the tree check event, new
-  exit code 12 (tree matches, indices do not). The pyz now bundles
+- `check --index` and `import --index`: the repository index check against the
+  last applied inventory; `index.txt` report, new event `index_check`, new exit
+  code 12 (tree matches, indices do not). The pyz now bundles
   `mirrorhub/indexcheck`.
+- Web UI: *also the indices* for check and import, *Check indices* per
+  repository, index result in the tree column, the findings on the report page,
+  `index_check` in the history.
 - Warning when an imported export records index check findings.
-- Checkmk: the tree service warns on findings of the newest `check --index`
-  (metric `index_findings`).
+- Checkmk: the tree service warns on findings of the newest index check (metric
+  `index_findings`); import runs ending with 12 are not an importer failure.
 
 ### Web interface
 
@@ -120,4 +131,5 @@ start and bring the database to revision `0011`. Build the importer from the
 same commit (`make importer`) and replace it on the receiver; the export format
 is unchanged.
 
+[0.10.0]: https://github.com/fr4kt0s/mirrorhub/releases/tag/v0.10.0
 [0.9.0]: https://github.com/fr4kt0s/mirrorhub/releases/tag/v0.9.0
