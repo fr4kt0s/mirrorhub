@@ -214,26 +214,22 @@ def test_index_findings_stay_until_the_next_index_check(
     dirs: tuple[Path, Path, dict[str, Any]],
 ) -> None:
     _, importer, config = dirs
-    common = {"export_id": EXPORT_B, "origin": "check", "hashed": False, "differences": 0}
-    _importer(importer, "i1", 2, "tree_check", **common, index_findings=0, index_counts={})
+    tree = {"export_id": EXPORT_B, "origin": "check", "hashed": False, "differences": 0}
+    index = {"export_id": EXPORT_B, "origin": "check", "formats": ["apt"]}
+    _importer(importer, "i0", 3, "tree_check", **tree)
+    _importer(importer, "i1", 2, "index_check", **index, findings=0, counts={})
     line = _lines(config)["MirrorHub tree ubuntu"]
     assert line.startswith('0 "MirrorHub tree ubuntu" tree_differences=0|index_findings=0 ')
 
     _importer(
-        importer,
-        "i2",
-        1,
-        "tree_check",
-        **common,
-        index_findings=2,
-        index_counts={"missing": 1, "size": 1},
+        importer, "i2", 1, "index_check", **index, findings=2, counts={"missing": 1, "size": 1}
     )
-    _importer(importer, "i3", 0.5, "tree_check", **common)  # quick check, no --index
+    _importer(importer, "i3", 0.5, "tree_check", **tree)  # quick check, no --index
     line = _lines(config)["MirrorHub tree ubuntu"]
     assert line.startswith('1 "MirrorHub tree ubuntu" tree_differences=0|index_findings=2 ')
     assert f"Indices of {EXPORT_B} name 2 missing or different files (missing 1, size 1)" in line
 
-    _importer(importer, "i4", 0.2, "tree_check", **common, index_findings=0, index_counts={})
+    _importer(importer, "i4", 0.2, "index_check", **index, findings=0, counts={})
     assert _lines(config)["MirrorHub tree ubuntu"].startswith("0 ")
 
 

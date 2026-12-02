@@ -68,6 +68,7 @@ EXIT_CODES = {
     9: "I/O error",
     10: "post-check failed",
     11: "tree differs from files.json",
+    12: "indices name missing or different files",
     -15: "cancelled",
     -1: "web UI stopped during the run",
 }
@@ -365,7 +366,7 @@ def build_command(
             title = f"import {path.parent.name}/{path.name}"
         else:
             raise FormError("choose what to import")
-        for name in ("dry_run", "full_check", "no_tree_check", "verify_first"):
+        for name in ("dry_run", "full_check", "no_tree_check", "verify_first", "index"):
             if _flag(form, name):
                 args.append("--" + name.replace("_", "-"))
         if _flag(form, "rebase"):
@@ -399,6 +400,9 @@ def build_command(
         if _flag(form, "hash"):
             args.append("--hash")
             title += " --hash"
+        if _flag(form, "index"):
+            args.append("--index")
+            title += " --index"
         output = _one(form, "output_dir")
         if output:
             args += ["--output-dir", _absolute(output, "output directory")]
@@ -421,6 +425,21 @@ def build_command(
         return f"adopt {slug}", args
 
     raise FormError("unknown command")
+
+
+def _index_line(status: webdata.RepoStatus) -> str:
+    """Second line of the tree cell: result of the newest index check, if any."""
+    event = status.index
+    if event is None:
+        return ""
+    findings = int(event.get("findings") or 0)
+    when = esc(_ago(event.get("time")))
+    if not findings:
+        return f"<br><span class='muted'>indices ok · {when}</span>"
+    return (
+        f"<br><span class='state differs'>indices: {esc(_plural(findings, 'problem'))}</span> "
+        f"<span class='muted'>{when}</span>"
+    )
 
 
 # ---- Overview (read-only, in this process) ------------------------------------------
@@ -734,6 +753,9 @@ class Page:
                 ),
                 self.quick("check", {"slug": row.slug}, "Check", "secondary"),
                 self.quick("check", {"slug": row.slug, "hash": "on"}, "Check SHA-256", "secondary"),
+                self.quick(
+                    "check", {"slug": row.slug, "index": "on"}, "Check indices", "secondary"
+                ),
             ]
         )
         return (
@@ -775,7 +797,7 @@ class Page:
         hashed = status.tree_hashed
         sha = f"SHA-256 {_ago(hashed.get('time'))}" if hashed else "no SHA-256 check yet"
         detail = when if when.startswith("SHA-256") else f"{when} · {sha}"
-        return f"{text}<br><span class='muted'>{esc(detail)}</span> {link}"
+        return f"{text}<br><span class='muted'>{esc(detail)}</span> {link}{_index_line(status)}"
 
     # -- History, report, export pages
 
@@ -834,9 +856,16 @@ class Page:
             state = "differs" if differences else "ok"
             check = "SHA-256" if event.get("hashed") else "quick"
             details = f"{check} ({event.get('origin')}): {_plural(differences, 'difference')}"
+        elif kind == "index_check":
+            findings = int(event.get("findings") or 0)
+            state = "differs" if findings else "ok"
+            details = (
+                f"indices ({event.get('origin')}): {_plural(findings, 'problem')} in "
+                f"{event.get('references')} files named"
+            )
         elif kind == "import_run":
             code = event.get("exit_code")
-            state = "ok" if code == 0 else "differs" if code == 11 else "failed"
+            state = "ok" if code == 0 else "differs" if code in (11, 12) else "failed"
             meaning = EXIT_CODES.get(code, "") if isinstance(code, int) else ""
             details = f"{event.get('scope')}: exit {code} {meaning}, {event.get('duration_s')} s"
         elif kind == "import_adopted":
@@ -885,8 +914,10 @@ class Page:
             "them without a full export.</p>"
             + self.quick("check", {"slug": slug}, "Check again", "secondary")
             + self.quick("check", {"slug": slug, "hash": "on"}, "Check SHA-256", "secondary")
+            + self.quick("check", {"slug": slug, "index": "on"}, "Check indices", "secondary")
             + "</div>"
         )
+        body += self._index_card(slug)
         found = webdata.repair_request(self.ui.config, slug)
         if found is not None:
             path, document = found
@@ -920,6 +951,29 @@ class Page:
                 f"<pre class='out'>{esc(chr(10).join(lines))}</pre></div>"
             )
         return self.layout(title, body)
+
+    def _index_card(self, slug: str) -> str:
+        """Render the findings of the newest check/import --index (index.txt), if any."""
+        found = webdata.read_index_report(self.ui.config, slug)
+        if found is None:
+            return ""
+        lines, total = found
+        if not total:
+            return (
+                "<div class='card'><h2>Indices</h2><p><span class='state ok'>consistent</span> "
+                "<span class='muted'>at the newest index check</span></p></div>"
+            )
+        shown = f" (first {len(lines)} shown)" if total > len(lines) else ""
+        return (
+            f"<div class='card'><h2>Indices: {total}{shown}</h2>"
+            "<p class='muted'>Files the repository's APT/Arch indices name that the applied "
+            "export lacks or holds with another size or SHA-256. The tree matches the "
+            "export; the sender published an inconsistent repository (index check mode "
+            "<em>warn</em> or <em>Export anyway</em>). Sync and export again on the sender; "
+            "a repair request cannot fix it. · "
+            f"<a href='/repos/{esc(slug)}/report/index.txt'>download</a></p>"
+            f"<pre class='out'>{esc(chr(10).join(lines))}</pre></div>"
+        )
 
     def export(self, info: webdata.ExportInfo) -> str:
         """Render the details of an export in the inbox."""
@@ -1009,6 +1063,8 @@ class Page:
             "(hash archive parts before extracting)</label>"
             "<label class='check'><input type='checkbox' name='no_tree_check'> "
             "no tree check</label>"
+            "<label class='check'><input type='checkbox' name='index'> check the indices "
+            "afterwards (<code>--index</code>)</label>"
             "<label>Drift output directory (optional)</label>"
             "<input type='text' name='drift_output' "
             "placeholder='/var/lib/mirrorhub-importer/drift'>"
@@ -1032,6 +1088,8 @@ class Page:
             "<label>Repository (empty: all)</label><input type='text' name='slug'>"
             "<label class='check'><input type='checkbox' name='hash'> also SHA-256 "
             "(reads every file)</label>"
+            "<label class='check'><input type='checkbox' name='index'> also the indices "
+            "(every file APT/Arch indices name is present; reads the index files)</label>"
             "<label>Output directory for the difference lists (optional)</label>"
             "<input type='text' name='output_dir' placeholder='/var/lib/mirrorhub-importer/check'>"
         )
@@ -1378,7 +1436,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
         if len(rest) == 2 and rest[0] == "report" and rest[1].endswith(".txt"):
             kind = rest[1].removesuffix(".txt").replace("-", " ")
-            path = webdata.report_file(self.ui.config, slug, kind)
+            path = (
+                webdata.index_report_file(self.ui.config, slug)
+                if kind == "index"
+                else webdata.report_file(self.ui.config, slug, kind)
+            )
             if path is not None:
                 self._send(
                     HTTPStatus.OK,

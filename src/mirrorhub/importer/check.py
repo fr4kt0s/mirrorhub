@@ -34,7 +34,6 @@ class CheckResult:
     hashed: bool
     differences: list[str] = field(default_factory=list)
     directories: list[Path] = field(default_factory=list)  # walked by the quick check
-    index: indexcheck.Report | None = None  # check --index
 
 
 def _inventory(config: Config, store: StateStore, export_id: str) -> Inventory:
@@ -58,16 +57,12 @@ def _inventory(config: Config, store: StateStore, export_id: str) -> Inventory:
     return metadata.inventory
 
 
-def check_tree(
-    config: Config, slug: str, *, hash_contents: bool = False, index: bool = False
-) -> CheckResult:
+def check_tree(config: Config, slug: str, *, hash_contents: bool = False) -> CheckResult:
     """Compare the repository's tree with the last applied export's files.json.
 
     Holds the repository lock, so no import changes the tree meanwhile. Compares
     type, size, mtime and symlink targets; hash_contents (``check --hash``) also
-    reads and hashes every file. index (``check --index``) checks the repository's
-    indices against the same inventory: together with a matching tree, the tree
-    satisfies its indices. Changes nothing.
+    reads and hashes every file. Changes nothing.
     """
     if not SLUG_RE.fullmatch(slug):
         raise ConfigError(f"invalid slug: {slug!r}")
@@ -90,20 +85,40 @@ def check_tree(
                 found += tree.hash_contents(
                     inventory, target, reported, slug=slug, export_id=export_id
                 )
-            report = indexcheck.check(inventory, target) if index else None
     except OSError as exc:
         raise IoFailure(f"I/O error: {exc}") from exc
-    if report is not None:
-        log_event(
-            logging.WARNING if report.findings else logging.DEBUG,
-            "index check",
-            slug=slug,
-            export_id=export_id,
-            formats=report.formats,
-            indices=report.indices,
-            references=report.references,
-            findings=len(report.findings),
-        )
-    return CheckResult(
-        slug, state.last_export_id, len(inventory), hash_contents, found, walked, report
+    return CheckResult(slug, state.last_export_id, len(inventory), hash_contents, found, walked)
+
+
+def check_index(config: Config, slug: str) -> tuple[str, indexcheck.Report]:
+    """Check the repository's indices against the last applied export's files.json.
+
+    ``check --index`` and ``import --index``: reads the APT/Arch index files in the
+    tree (mirrorhub.indexcheck) and looks every file they name up in the inventory.
+    Together with a matching tree (check_tree), the tree satisfies its indices. Holds
+    the repository lock; changes nothing. Returns (export id, report).
+    """
+    if not SLUG_RE.fullmatch(slug):
+        raise ConfigError(f"invalid slug: {slug!r}")
+    store = StateStore(config.state_dir, slug)
+    target = config.mirror_root / slug
+    try:
+        with store.locked():
+            state = store.load()
+            if state.last_export_id is None:
+                raise ChainError(f"no export has been applied for {slug}; nothing to check")
+            export_id = state.last_export_id
+            report = indexcheck.check(_inventory(config, store, export_id), target)
+    except OSError as exc:
+        raise IoFailure(f"I/O error: {exc}") from exc
+    log_event(
+        logging.WARNING if report.findings else logging.DEBUG,
+        "index check",
+        slug=slug,
+        export_id=export_id,
+        formats=report.formats,
+        indices=report.indices,
+        references=report.references,
+        findings=len(report.findings),
     )
+    return export_id, report

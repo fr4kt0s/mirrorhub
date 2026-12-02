@@ -46,12 +46,9 @@ def _setup(tmp_path: Path, tree: Tree) -> list[str]:
     return base
 
 
-def _last_tree_event(tmp_path: Path) -> dict[str, object]:
+def _events(tmp_path: Path, kind: str) -> list[dict[str, object]]:
     documents = [json.loads(path.read_text()) for path in sorted((tmp_path / "ev").iterdir())]
-    trees = [document for document in documents if document["event"] == "tree_check"]
-    last = trees[-1]
-    assert isinstance(last, dict)
-    return last
+    return [document for document in documents if document["event"] == kind]
 
 
 def test_consistent_repository(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -60,9 +57,10 @@ def test_consistent_repository(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert main([*base, "check", "--slug", "ubuntu", "--index"]) == 0
     output = capsys.readouterr().out
     assert "index ok ubuntu: 1 files named by 1 indices (apt)" in output
-    event = _last_tree_event(tmp_path)
-    assert event["index_findings"] == 0
-    assert event["index_counts"] == {}
+    event = _events(tmp_path, "index_check")[-1]
+    assert event["origin"] == "check"
+    assert (event["findings"], event["counts"], event["formats"]) == (0, {}, ["apt"])
+    assert "index_findings" not in _events(tmp_path, "tree_check")[-1]
 
 
 def test_index_findings_exit_12_with_report(
@@ -71,7 +69,7 @@ def test_index_findings_exit_12_with_report(
     base = _setup(tmp_path, INCONSISTENT)
     capsys.readouterr()
     assert main([*base, "check", "--slug", "ubuntu"]) == 0  # the tree matches files.json
-    assert "index_findings" not in _last_tree_event(tmp_path)
+    assert _events(tmp_path, "index_check") == []
 
     reports = tmp_path / "reports"
     command = [*base, "check", "--slug", "ubuntu", "--index", "--output-dir", str(reports)]
@@ -82,9 +80,8 @@ def test_index_findings_exit_12_with_report(
     assert (reports / "ubuntu" / "index.txt").read_text() == (
         "missing: pool/x.deb (from Packages)\n"
     )
-    event = _last_tree_event(tmp_path)
-    assert event["index_findings"] == 1
-    assert event["index_counts"] == {"missing": 1}
+    event = _events(tmp_path, "index_check")[-1]
+    assert (event["findings"], event["counts"]) == (1, {"missing": 1})
 
 
 def test_a_differing_tree_takes_precedence(tmp_path: Path) -> None:
@@ -135,3 +132,36 @@ def test_no_warning_without_findings(tmp_path: Path, caplog: pytest.LogCaptureFi
         import_export(export, config, Options())
     assert "index check" not in caplog.text
     assert ID1 in str(export)
+
+
+def test_import_index_checks_after_importing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = tmp_path / "importer.toml"
+    settings.write_text(
+        'export_dir = "in"\nmirror_root = "out"\nstate_dir = "st"\nevents_dir = "ev"\n'
+        'reports_dir = "rep"\n'
+    )
+    base = ["--config", str(settings)]
+    build_export(tmp_path / "in", "20261101T000000Z", "full", INCONSISTENT)
+    build_export(tmp_path / "in", "20261101T000000Z", "full", CONSISTENT, slug="arch")
+
+    assert main([*base, "import", "--all", "--dry-run", "--index"]) == 0
+    assert not (tmp_path / "ev").is_dir() or _events(tmp_path, "index_check") == []
+
+    assert main([*base, "import", "--all", "--index"]) == 12
+    output = capsys.readouterr().out
+    assert "index ok arch: 1 files named by 1 indices (apt)" in output
+    assert "missing: pool/x.deb (from Packages)" in output
+    assert (tmp_path / "rep" / "ubuntu" / "index.txt").read_text().startswith("missing: ")
+    events = _events(tmp_path, "index_check")
+    assert sorted((event["repo"], event["origin"], event["findings"]) for event in events) == [
+        ("arch", "import", 0),
+        ("ubuntu", "import", 1),
+    ]
+    runs = _events(tmp_path, "import_run")
+    assert runs[-1]["exit_code"] == 12
+
+    # nothing pending: the indices are checked again, without --index not at all
+    assert main([*base, "import", "--slug", "ubuntu", "--index"]) == 12
+    assert main([*base, "import", "--slug", "ubuntu"]) == 0
