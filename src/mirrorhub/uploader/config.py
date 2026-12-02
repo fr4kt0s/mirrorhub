@@ -11,7 +11,7 @@ from typing import Any
 
 from mirrorhub.uploader.errors import ConfigError
 
-PASSWORD_ENV = "MIRRORHUB_UPLOADER_PASSWORD"
+PASSWORD_ENV = "MIRRORHUB_UPLOADER_PASSWORD"  # noqa: S105 - name of a variable
 AFTER_UPLOAD = ("keep", "delete", "move")
 TARGET_TYPES = ("ftp", "directory")
 

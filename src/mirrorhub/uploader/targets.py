@@ -85,7 +85,7 @@ class FtpClient:
                 context = ssl.create_default_context(
                     cafile=str(target.ca_file) if target.ca_file else None
                 )
-                ftp = ftplib.FTP_TLS(context=context, timeout=target.timeout)
+                ftp = ftplib.FTP_TLS(context=context, timeout=target.timeout)  # noqa: S321
             else:
                 ftp = ftplib.FTP(timeout=target.timeout)  # noqa: S321 - plain FTP is opt-in
             ftp.connect(target.host, target.port)

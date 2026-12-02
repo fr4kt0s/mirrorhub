@@ -1,8 +1,8 @@
 """Uploader state: process lock and markers of what was uploaded.
 
-    <state_dir>/uploader.lock
-    <state_dir>/exports/<slug>/<export-id>.json   one per uploaded export
-    <state_dir>/events/<name>                     one per uploaded event file
+<state_dir>/uploader.lock
+<state_dir>/exports/<slug>/<export-id>.json   one per uploaded export
+<state_dir>/events/<name>                     one per uploaded event file
 """
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-from datetime import datetime
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +43,7 @@ class State:
         return self.root / "exports" / slug / f"{export_id}.json"
 
     def export_uploaded(self, slug: str, export_id: str) -> bool:
-        """True if the export was uploaded completely before."""
+        """Return True if the export was uploaded completely before."""
         return self._export_marker(slug, export_id).is_file()
 
     def mark_export(self, slug: str, export_id: str, record: dict[str, Any]) -> None:
@@ -79,7 +79,7 @@ class State:
         return sorted(records, key=lambda record: str(record.get("uploaded_at", "")))
 
     def event_uploaded(self, name: str) -> bool:
-        """True if the event file was uploaded before."""
+        """Return True if the event file was uploaded before."""
         return (self.root / "events" / name).is_file()
 
     def mark_event(self, name: str, uploaded_at: str) -> None:

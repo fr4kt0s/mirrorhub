@@ -63,9 +63,7 @@ def build(output: Path) -> Path:
 
         output.parent.mkdir(parents=True, exist_ok=True)
         partial = output.with_name(f".{output.name}.tmp")
-        zipapp.create_archive(
-            stage, partial, interpreter="/usr/bin/env python3", compressed=True
-        )
+        zipapp.create_archive(stage, partial, interpreter="/usr/bin/env python3", compressed=True)
         os.chmod(partial, 0o755)  # noqa: S103 - the archive is meant to be executable
         os.replace(partial, output)
 

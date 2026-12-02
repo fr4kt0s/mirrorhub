@@ -1,9 +1,9 @@
 """Command line interface: python -m mirrorhub.uploader (or mirrorhub-uploader.pyz).
 
-    run      one pass (systemd timer, cron)
-    watch    keep running: events every poll_interval seconds, exports as they appear
-    status   what is uploaded, waiting or pending
-    test     connect to the target and store, check and delete a probe file
+run      one pass (systemd timer, cron)
+watch    keep running: events every poll_interval seconds, exports as they appear
+status   what is uploaded, waiting or pending
+test     connect to the target and store, check and delete a probe file
 """
 
 from __future__ import annotations

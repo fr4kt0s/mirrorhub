@@ -137,7 +137,7 @@ class Uploader:
             raise TargetError(f"{remote}: target has {remote_size} bytes, expected {expected}")
 
     def _remote_exists(self, remote: str) -> bool:
-        """True if the target reports the file; False if it cannot tell (no SIZE)."""
+        """Return True if the target reports the file; False if it cannot tell (no SIZE)."""
         if self._size_unsupported:
             return False
         try:
@@ -211,9 +211,7 @@ class Uploader:
                 raise UploaderError(f"{destination} already exists; not moving {export.remote}")
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(export.path, destination)
-            self.state.mark_archived(
-                export.slug, export.export_id, destination, _iso(self.clock())
-            )
+            self.state.mark_archived(export.slug, export.export_id, destination, _iso(self.clock()))
             log.info("moved %s to %s", export.remote, destination)
             return
         # delete: .done first, so a half-deleted directory is never "published"

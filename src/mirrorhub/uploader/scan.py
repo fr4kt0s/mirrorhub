@@ -156,7 +156,7 @@ class ExportDir:
 
 
 def find_exports(source_dir: Path, slugs: tuple[str, ...] = ()) -> list[ExportDir]:
-    """Published exports (directories with .done), by slug and then oldest first.
+    """Return published exports (directories with .done), by slug, oldest first.
 
     Export ids start with a UTC timestamp, so sorting them gives the publication order:
     a full export is always uploaded before incremental exports built on it.
@@ -202,9 +202,7 @@ def check_export_ready(
     """Snapshots of every file of a quiet, complete export (NotReady otherwise)."""
     files = export_files(export.path)
     directory = os.stat(export.path)
-    check_quiet(
-        export.path, max(directory.st_mtime_ns, directory.st_ctime_ns), settle_seconds, now
-    )
+    check_quiet(export.path, max(directory.st_mtime_ns, directory.st_ctime_ns), settle_seconds, now)
     snapshots = {path: take_snapshot(path) for path in files}
     for path, snapshot in snapshots.items():
         check_quiet(path, snapshot.changed_ns, settle_seconds, now)

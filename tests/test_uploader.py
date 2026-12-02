@@ -11,8 +11,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from ftpserver import FtpServer
 
+from ftpserver import FtpServer
 from mirrorhub.uploader import targets
 from mirrorhub.uploader.config import Config, DirectoryTarget, FtpTarget, load_config
 from mirrorhub.uploader.errors import ConfigError
@@ -104,9 +104,7 @@ def test_uploads_exports_in_order_and_events(
     assert again.exports == [] and again.events == [] and again.failures == []
 
 
-def test_without_done_nothing_is_uploaded(
-    tmp_path: Path, remote: tuple[FtpServer, Path]
-) -> None:
+def test_without_done_nothing_is_uploaded(tmp_path: Path, remote: tuple[FtpServer, Path]) -> None:
     server, inbox = remote
     config = ftp_config(tmp_path, server)
     make_export(config.source_dir, "ubuntu", FULL, done=False)
@@ -269,9 +267,7 @@ def test_aborted_upload_is_sent_again_completely(
     assert not any(line.startswith("STOR") for line in server.log)
 
 
-def test_server_without_size_still_uploads(
-    tmp_path: Path, remote: tuple[FtpServer, Path]
-) -> None:
+def test_server_without_size_still_uploads(tmp_path: Path, remote: tuple[FtpServer, Path]) -> None:
     server, inbox = remote
     server.without_size()
     config = ftp_config(tmp_path, server)
