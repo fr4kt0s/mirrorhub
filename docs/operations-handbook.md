@@ -1037,5 +1037,4 @@ Both set the mode back to "password or security key".
 - [`importer-ui.md`](importer-ui.md) – importer web UI; [`checkmk.md`](checkmk.md) – Checkmk monitoring of sender and importer events
 - [`export-contract.md`](export-contract.md) – export format and guarantees
 - README → *Testing → Acceptance checks*; README → *Backup → Database size and VACUUM* (from PR #50)
-- Design document "Robust export base and recovery without a full export": https://claude.ai/artifact/7fMEWyCPdgNzXJRerFAERL
 - Open: #43 remainder (`adopt --accept-drift` for a lost state file with a damaged tree)
