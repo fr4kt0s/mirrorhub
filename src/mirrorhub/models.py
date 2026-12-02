@@ -26,6 +26,7 @@ from mirrorhub.enums import (
     ExportFormat,
     ExportMode,
     ExportStatus,
+    IndexCheck,
     JobStatus,
     JobType,
     Method,
@@ -195,6 +196,8 @@ class Repository(SQLModel, table=True):
     export_format: str = ExportFormat.TAR.value
     export_split_mb: int = 0
     chain_export: bool = False
+    # mirrorhub.indexcheck before publishing an export (mirrorhub.enums.IndexCheck)
+    index_check: str = IndexCheck.BLOCK.value
 
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
     updated_at: datetime = Field(

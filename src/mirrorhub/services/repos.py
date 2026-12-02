@@ -14,6 +14,7 @@ from mirrorhub import archfilter, wgetcmd
 from mirrorhub.enums import (
     CleanupMode,
     DiffMode,
+    IndexCheck,
     Method,
     RepoKind,
     Tool,
@@ -49,6 +50,7 @@ TEXT_FIELDS = (
     "cleanup_mode",
     "export_mode",
     "export_format",
+    "index_check",
 )
 INT_FIELDS = ("bwlimit_kbps", "export_split_mb")
 SIG_OFF_PHRASE = "I understand"
@@ -124,6 +126,8 @@ def parse_form(form: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]
     for name in TEXT_FIELDS:
         raw[name] = get(name)
         data[name] = get(name)
+    # forms and presets from before the setting: the default
+    data["index_check"] = data["index_check"] or IndexCheck.BLOCK.value
     for name in LIST_FIELDS:
         raw[name] = get(name)
         data[name] = _split(get(name))
@@ -352,6 +356,8 @@ def validate(data: dict[str, Any]) -> list[str]:
         if "\n" in value or "\r" in value:
             errors.append(f"{field.replace('_', ' ')}: newlines are not allowed")
 
+    if data.get("index_check", IndexCheck.BLOCK.value) not in IndexCheck:
+        errors.append("index check: block, warn or off")
     if data["kind"] not in RepoKind:
         errors.append("type: must be apt, arch or generic")
     if tool not in Tool or tool == Tool.EXPORT:

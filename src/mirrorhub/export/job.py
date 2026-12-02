@@ -15,8 +15,9 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from mirrorhub import __version__, buildinfo
+from mirrorhub import __version__, buildinfo, indexcheck
 from mirrorhub.db import get_engine
+from mirrorhub.enums import IndexCheck
 from mirrorhub.export import manifest, metadata_store, pack, reconcile, repair
 from mirrorhub.export.manifest import ExportError, Inventory, Pulse
 from mirrorhub.models import Export, Job, Repository
@@ -277,6 +278,62 @@ def _repair_request(
     return request
 
 
+def _index_mode(job: Job, repo: Repository) -> str:
+    """Return the index check mode of this run: the job's override, else the repository's."""
+    mode = str(job.params.get("index_check") or repo.index_check or IndexCheck.BLOCK.value)
+    if mode not in IndexCheck:
+        raise ExportError(f"invalid index check mode: {mode!r}")
+    return mode
+
+
+def _index_plan(
+    mode: str, current: Inventory, root: Path, slug: str, pulse: Pulse
+) -> indexcheck.Plan | None:
+    """Read the repository's indices and compare what is known before packing.
+
+    Existence and size are final here; digests of files to be packed are not known
+    yet. In block mode a finding stops the export before anything is packed.
+    """
+    if mode == IndexCheck.OFF:
+        return None
+    pulse(None, "Checking repository indices")
+    plan = indexcheck.collect(current, root, lambda name: pulse(None, f"Reading index {name}"))
+    report = indexcheck.evaluate(plan, current)
+    log.info(
+        "index check before packing",
+        extra={
+            "slug": slug,
+            "formats": report.formats,
+            "indices": report.indices,
+            "references": report.references,
+            "findings": len(report.findings),
+        },
+    )
+    if mode == IndexCheck.BLOCK and not report.ok:
+        raise ExportError(report.message())
+    return plan
+
+
+def _index_result(
+    mode: str, plan: indexcheck.Plan | None, current: Inventory, slug: str
+) -> dict[str, Any]:
+    """Compare again with every digest known; return the manifest field.
+
+    Raises ExportError in block mode if anything was found.
+    """
+    if plan is None:
+        return {"mode": mode}
+    report = indexcheck.evaluate(plan, current)
+    if not report.ok:
+        if mode == IndexCheck.BLOCK:
+            raise ExportError(report.message())
+        log.warning(
+            "publishing despite index check findings",
+            extra={"slug": slug, "mode": mode, "findings": len(report.findings)},
+        )
+    return {"mode": mode, **report.summary()}
+
+
 def _record_failure(row_id: int | None, export_id: str, slug: str) -> None:
     with Session(get_engine()) as db:
         row = db.get(Export, row_id)
@@ -306,8 +363,9 @@ def execute(
 
     Steps: inventory of the tree (stat data and hash cache), base selection
     (newest published export, the operator's "incremental since" or none for a full
-    export), diff, packing (each payload file read once, hashed while copied),
-    metadata and ``MANIFEST.sha256``, optional signature, a whole-tree check that
+    export), diff, index check (mirrorhub.indexcheck: existence and size), packing
+    (each payload file read once, hashed while copied), index check with every
+    digest, metadata and ``MANIFEST.sha256``, optional signature, a whole-tree check that
     nothing changed meanwhile, then ``.done`` and the database record.
 
     Raises ExportError if anything is inconsistent; nothing is published then. The
@@ -316,6 +374,7 @@ def execute(
     requested = str(job.params.get("mode") or repo.export_mode)
     if requested not in ("full", "incr"):
         raise ExportError("invalid export mode")
+    index_mode = _index_mode(job, repo)
     if repo.export_format not in ("tar", "tar.zst"):
         raise ExportError("invalid export archive format")
     if repo.export_split_mb < 0:
@@ -386,6 +445,7 @@ def execute(
             keep_extra=bool(job.params.get("keep_extra")),
         )
         changed, deleted = repaired.changed, repaired.deleted
+    index_plan = _index_plan(index_mode, current, root, repo.slug, pulse)
     created_at = datetime.now(UTC)
     export_id = f"{created_at.strftime('%Y%m%dT%H%M%SZ')}-{mode}"
 
@@ -427,6 +487,7 @@ def execute(
         parts = [path for path, _digest in part_digests]
         _fill_digests(current, file_digests, stat_keys, cache)
         manifest.save_hash_cache(cache_path, cache)
+        index_result = _index_result(index_mode, index_plan, current, repo.slug)
         if expected_inventory is not None and expected_inventory != current:
             raise ExportError("repository changed after sync; run sync and export again")
         manifest.save(temporary / "files.json", current)
@@ -445,6 +506,7 @@ def execute(
             "archive_format": repo.export_format,
             "archive_parts": [path.name for path in parts],
             "payload_paths": changed,
+            "index_check": index_result,
             "counts": {
                 "inventory": len(current),
                 "payload": len(changed),

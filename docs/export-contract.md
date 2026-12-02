@@ -24,6 +24,8 @@ An export contains:
 - manifest.json, describing the export identity, base and payload. Its
   `tool_versions` include the MirrorHub version and, when known, the sender's
   commit (`mirrorhub_commit`, 12 hex digits); receivers only compare it and warn.
+  `index_check` holds the result of the repository index check (below);
+  receivers do not require it.
 - files.json, containing the complete repository inventory.
 - deleted.txt, containing one removed relative path per line.
 - MANIFEST.sha256.sig, if signing is configured.
@@ -227,6 +229,43 @@ ctime stayed the same; it keeps their old cache entries, so no export takes
 that content silently (README "Rehash"). Run a rehash if the hash cache is ever
 in doubt, for example after storage-level repairs on the mirror volume, and
 periodically (monthly) to catch silent disk corruption.
+
+## Repository index check
+
+Before packing, an export reads the repository's indices and checks every file
+they name against its inventory (`mirrorhub.indexcheck`, standard library only):
+
+- **APT:** per directory `InRelease` (else `Release`). Every file in its SHA256
+  section that exists must match size and SHA-256; absent files are fine (a mirror
+  holds a subset, Release names unshipped variants). With `Acquire-By-Hash: yes`,
+  and if the mirror holds by-hash files below that Release at all,
+  `by-hash/SHA256/<digest>` must exist next to each present index. One variant
+  each of `Packages` and `Sources` is parsed (uncompressed, .xz, .gz, .bz2, .zst);
+  every `Filename`, and `Directory` + `Checksums-Sha256` entry (`Files`: size
+  only), must exist with the given size and SHA-256. Packages/Sources files no
+  Release lists (flat repositories) are parsed too. Contents, Translation and dep11
+  are covered only by the Release comparison.
+- **Arch:** `*.db.tar[.gz|.xz|.zst|.bz2]` and plain `*.db` files next to packages.
+  Every `%FILENAME%` must lie next to the database with `%CSIZE%` and
+  `%SHA256SUM%`; without `%PGPSIG%`, `<file>.sig` must exist too. A `*.db`
+  symlink must lead to a file. `*.files` databases are not parsed.
+
+Paths are resolved through the inventory's symlinks; no package file is opened.
+Existence and size are compared before packing, SHA-256 again once packing has
+filled every digest. Findings: `missing`, `size`, `sha256`, `unparsable`
+(damaged or unsupported index), `unsafe` (path leaves the repository).
+
+The repository setting *Index check before publishing* decides what happens:
+`block` (default) refuses the export, before packing if possible, and the job
+fails with the first findings; `warn` publishes and records them; `off` reads no
+index. A job parameter `index_check` overrides the setting for one run.
+`manifest.json` gets
+
+    "index_check": {"mode": "block", "formats": ["apt"], "indices": 7,
+                    "references": 61234, "findings": 0, "kinds": {}, "lines": []}
+
+(`{"mode": "off"}` when off; `lines` holds at most 200 findings, `findings`
+counts all). A tree without known indices gives `"formats": []`.
 
 ## Verification
 

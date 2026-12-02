@@ -45,6 +45,14 @@ class CleanupMode(StrEnum):
     NONE = "none"  # advanced (--nocleanup)
 
 
+class IndexCheck(StrEnum):
+    """What an export does when the repository's indices name files it lacks."""
+
+    BLOCK = "block"  # nothing is published
+    WARN = "warn"  # published; the findings are in manifest.json
+    OFF = "off"  # indices are not read
+
+
 class JobType(StrEnum):
     """What a job does."""
 

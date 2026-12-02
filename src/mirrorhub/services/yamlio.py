@@ -50,6 +50,7 @@ REPO_FIELDS: tuple[str, ...] = (
     "export_format",
     "export_split_mb",
     "chain_export",
+    "index_check",
 )
 SCHEDULE_FIELDS: tuple[str, ...] = (
     "repo_slug",
@@ -92,6 +93,7 @@ def _defaults() -> dict[str, Any]:
         "export_format": "tar.zst",
         "export_split_mb": 0,
         "chain_export": False,
+        "index_check": "block",
     }
 
 

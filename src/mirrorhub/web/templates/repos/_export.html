@@ -13,6 +13,14 @@
     </select>
   </label>
   <label>Split parts at (MB, 0 = no split) <input name="export_split_mb" value="{{ values.export_split_mb }}" inputmode="numeric"></label>
+  <label>Index check before publishing
+    <select name="index_check">
+      <option value="block" {% if values.index_check in ("", "block") %}selected{% endif %}>block: publish nothing if files named by the indices are missing or differ</option>
+      <option value="warn" {% if values.index_check == "warn" %}selected{% endif %}>warn: publish, record the findings in manifest.json</option>
+      <option value="off" {% if values.index_check == "off" %}selected{% endif %}>off: do not read the indices</option>
+    </select>
+  </label>
+  <p class="muted">Reads the APT (Release, Packages, Sources) and Arch (<code>*.db</code>) indices and checks every file they name against the export's inventory: present, same size and SHA-256. Use <em>warn</em> for upstream repositories that are inconsistent themselves.</p>
   <label class="check"><input type="checkbox" name="chain_export" {% if values.chain_export %}checked{% endif %}> Queue an export after a successful sync</label>
   <p class="muted">Applies to manual syncs and to schedules set to "Use the repository setting".</p>
 </fieldset>
