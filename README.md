@@ -667,6 +667,23 @@ them out of the drop folder and delete them later; moving the whole
 Incremental exports use complete manifests and SHA-256 comparisons, not a
 timestamp-only filter.
 
+Before an export is published, and after every sync, MirrorHub checks the
+repository's APT indices (Release, Packages, Sources) and Arch databases
+(`*.db`): every file they name must be present with the size and SHA-256 they
+give (docs/export-contract.md, "Repository index check"). The repository setting
+*Index check before publishing* decides what a finding does:
+
+- `block` (default): the sync is retried while its retry policy has attempts
+  left, then fails; the export is refused. The job log lists every finding. On
+  the failed job's page, *Export anyway* publishes the current state once with
+  the findings recorded in `manifest.json`.
+- `warn`: sync and export succeed; the findings go to the job log, the job
+  summary and `manifest.json`. For upstream repositories that are inconsistent
+  themselves.
+- `off`: no index is read.
+
+On the receiver, `check --index` runs the same check (docs/importer.md).
+
 What MirrorHub keeps on the local state volume:
 
 - `export-meta/<slug>/<export-id>/`: files.json, manifest.json,

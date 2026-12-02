@@ -47,7 +47,7 @@ All examples use `python -m mirrorhub.importer`; with the archive, write
     python -m mirrorhub.importer --config importer.toml import --slug ubuntu --dry-run
     python -m mirrorhub.importer --config importer.toml import --export /inbox/ubuntu/<id>
     python -m mirrorhub.importer --config importer.toml status
-    python -m mirrorhub.importer --config importer.toml check --slug ubuntu [--hash] [--output-dir DIR]
+    python -m mirrorhub.importer --config importer.toml check --slug ubuntu [--hash] [--index] [--output-dir DIR]
     python -m mirrorhub.importer --config importer.toml check --all
     python -m mirrorhub.importer --config importer.toml adopt --slug ubuntu --auto [--hash]
     python -m mirrorhub.importer --config importer.toml adopt --slug ubuntu --export-id <id>
@@ -242,6 +242,22 @@ neither needs a return path to the sender:
   not already report, and finds silent corruption with unchanged size and mtime. It
   takes the repository lock, changes nothing and exits with 0 (match) or 11
   (differences). `--all` checks every repository with a state.
+
+**`check --index`** also reads the repository's APT indices (Release, Packages,
+Sources) and Arch databases (`*.db`) in the tree and checks that every file they
+name is in the inventory with the size and SHA-256 they give (the same check the
+sender runs before publishing, see docs/export-contract.md, "Repository index
+check"). Together with a matching tree this shows that clients find every file
+the indices promise. Only the index files are read, no package. It prints the
+first findings, writes all of them to `<reports>/<slug>/index.txt` (one
+`<kind>: <path> (from <index>)` per line) and adds `index_findings` and
+`index_counts` to the tree check event. Exit code 12 when the tree matches but
+the indices name missing or different files; such an export was published by the
+sender in index check mode *warn* or with *Export anyway*. A differing tree still
+gives 11. A weekly `check --all --index` costs little more than the quick check.
+
+The importer also warns ("export was published despite index check findings")
+when it imports an export whose `manifest.json` records index check findings.
 
 With `reports_dir` in `importer.toml`, every `check` and every import tree check
 writes these lists there without `--output-dir`/`--drift-output` (a full export's
@@ -453,4 +469,5 @@ copied from elsewhere must belong to the importer's user first (`chown -R`, see
 0 ok or no-op, 2 usage/config, 3 verification, 4 signature, 5 chain/base/gap,
 6 unsafe archive, 7 lock held, 8 tool missing (zstd, gpgv), 9 I/O, permissions or resume needed,
 10 post-check failed, 11 tree differs from the inventory (after an import: the export
-was applied anyway).
+was applied anyway), 12 (`check --index`) the tree matches but its indices name missing
+or different files.

@@ -26,6 +26,20 @@ by this number.
   export's inventory; a missing or different file blocks the export, or only
   warns, per repository (*Index check before publishing*: block, warn, off). The
   result is in `manifest.json` (`index_check`). Database revision `0012`.
+- The same check after every sync: in block mode an inconsistent tree is synced
+  again while the retry policy allows, then the sync fails and nothing is
+  exported. *Export anyway* on the job page publishes once despite findings.
+  Refused exports fail without retry and log every finding.
+
+### Importer (receiver)
+
+- `check --index`: the repository index check against the last applied
+  inventory; `index.txt` report, `index_findings` in the tree check event, new
+  exit code 12 (tree matches, indices do not). The pyz now bundles
+  `mirrorhub/indexcheck`.
+- Warning when an imported export records index check findings.
+- Checkmk: the tree service warns on findings of the newest `check --index`
+  (metric `index_findings`).
 
 ### Web interface
 

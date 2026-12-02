@@ -29,7 +29,7 @@ reverse direction, and the check needs only Python's standard library.
 | MirrorHub sender disk | no `low_disk` event within `disk_alert_hours` | warning level | critical level |
 | MirrorHub event feed | sender event files readable | unreadable files, or no event for `feed_warn_hours` (if > 0) | (UNKNOWN: directory missing) |
 | MirrorHub import &lt;repo&gt; | last import succeeded, nothing published that is not imported | an export published on the sender is not imported after `import_lag_warn_hours` | last import failed (until the next success), or not imported after `import_lag_crit_hours` |
-| MirrorHub tree &lt;repo&gt; | tree matches `files.json` of the last applied export | differences (`tree_drift_state`, default WARN); last `check` failed; no tree check for `tree_check_warn_hours` or no SHA-256 check for `tree_hash_warn_hours` (if > 0) | differences with `tree_drift_state` 2 |
+| MirrorHub tree &lt;repo&gt; | tree matches `files.json` of the last applied export | differences (`tree_drift_state`, default WARN); index findings of the newest `check --index` (same state); last `check` failed; no tree check for `tree_check_warn_hours` or no SHA-256 check for `tree_hash_warn_hours` (if > 0) | differences with `tree_drift_state` 2 |
 | MirrorHub importer | importer event files readable, last import run exit code 0 or 11 | unreadable files; last run ended with another exit code; no import run for `importer_run_warn_hours` (if > 0) | (UNKNOWN: directory missing) |
 
 The import, tree and importer services appear only when `importer_events_dir` is
