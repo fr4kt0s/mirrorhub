@@ -19,6 +19,19 @@ by this number.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-03
+
+Sender-side uploader, and the importer web UI reachable over HTTPS with a stored
+password and optional FIDO2 security keys. No database migration (revision stays
+`0012`), export `format_version` 1 unchanged, no change to existing importer
+commands or exit codes. Fixes the 0.10.0 importer Docker image, which failed at
+start.
+
+Upgrade notes for the importer UI: `MIRRORHUB_IMPORTER_UI_PASSWORD` keeps working
+until a password is stored with `ui-auth password`; the Docker setup in
+`contrib/importer-ui/` now runs behind Caddy and needs a certificate
+(docs/importer-ui.md).
+
 ### Importer (receiver)
 
 - Fixed: the Docker image of the importer (`make importer-image`,
@@ -162,5 +175,6 @@ start and bring the database to revision `0011`. Build the importer from the
 same commit (`make importer`) and replace it on the receiver; the export format
 is unchanged.
 
+[0.11.0]: https://github.com/fr4kt0s/mirrorhub/releases/tag/v0.11.0
 [0.10.0]: https://github.com/fr4kt0s/mirrorhub/releases/tag/v0.10.0
 [0.9.0]: https://github.com/fr4kt0s/mirrorhub/releases/tag/v0.9.0

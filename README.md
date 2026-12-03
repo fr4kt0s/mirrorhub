@@ -5,7 +5,7 @@ full or incremental packages for transfer through an external data diode tool.
 
 ## Release status
 
-Version 0.10.0: feature complete, acceptance tests on the hosts still open; 1.0.0
+Version 0.11.0: feature complete, acceptance tests on the hosts still open; 1.0.0
 follows once `docs/acceptance-p1.md` has passed. Not approved for production
 before that. Versioning rules and the changes per version: CHANGELOG.md.
 
