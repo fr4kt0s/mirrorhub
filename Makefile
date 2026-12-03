@@ -1,4 +1,4 @@
-.PHONY: help install-dev lock build up down logs ps lint format typecheck test check smoke root-cert importer importer-image uploader
+.PHONY: help install-dev lock build up down logs ps lint format typecheck test check smoke root-cert importer importer-image importer-ui-images uploader
 
 COMPOSE ?= docker compose
 PY := $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
@@ -74,6 +74,16 @@ importer-image:
 	docker build -f Dockerfile.importer \
 		--build-arg MIRRORHUB_COMMIT=$$(git rev-parse --short=12 HEAD 2>/dev/null) \
 		-t mirrorhub-importer .
+
+# Both images of contrib/importer-ui as one file for a receiver without internet:
+# dist/importer-ui-images.tar.gz (+ .sha256); there: docker load -i <file>.
+CADDY_IMAGE ?= caddy:2-alpine
+importer-ui-images: importer-image
+	docker pull $(CADDY_IMAGE)
+	mkdir -p dist
+	docker save mirrorhub-importer $(CADDY_IMAGE) | gzip > dist/importer-ui-images.tar.gz
+	cd dist && sha256sum importer-ui-images.tar.gz > importer-ui-images.tar.gz.sha256
+	@echo "Wrote dist/importer-ui-images.tar.gz (+ .sha256)"
 
 # Sender-side uploader as one file: dist/mirrorhub-uploader.pyz (+ .sha256), docs/uploader.md.
 uploader:

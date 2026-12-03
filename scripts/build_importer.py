@@ -99,6 +99,9 @@ def build(output: Path) -> Path:
         (package / "indexcheck").mkdir()
         for path in sorted((SOURCE / "indexcheck").glob("*.py")):
             shutil.copyfile(path, package / "indexcheck" / path.name)
+        for required in ("importer/__main__.py", "indexcheck/__init__.py"):
+            if not (package / required).is_file():  # e.g. a Docker build context without it
+                raise SystemExit(f"build_importer: {SOURCE / required} is missing")
         (stage / "__main__.py").write_text(ENTRY_POINT, encoding="utf-8")
 
         for path in [*stage.rglob("*"), stage]:

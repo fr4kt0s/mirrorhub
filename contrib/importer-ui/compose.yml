@@ -1,8 +1,12 @@
-# Receiver importer web UI in Docker (docs/importer-ui.md).
+# Receiver importer web UI in Docker, behind Caddy with HTTPS (docs/importer-ui.md).
 #
-#   make importer-image                       # builds the image mirrorhub-importer
+#   make importer-image                                   # builds the image mirrorhub-importer
+#   cp contrib/importer-ui/.env.example contrib/importer-ui/.env   # then edit it
 #   docker compose -f contrib/importer-ui/compose.yml up -d
-#   open http://localhost:8080/
+#   open https://<IMPORTER_UI_HOSTNAME>:<IMPORTER_UI_HTTPS_PORT>/
+#
+# The UI itself speaks plain HTTP and is reachable only inside this compose network;
+# Caddy terminates TLS with a certificate of your own CA (Caddyfile next to this file).
 #
 # Mount the host directories at the SAME paths inside the container, so the paths in
 # importer.toml (export_dir, mirror_root, state_dir, events_dir, ...) work unchanged
@@ -12,17 +16,50 @@ services:
     image: mirrorhub-importer
     restart: unless-stopped
     # Owner of the mirror tree and state directory on the host (id -u / id -g).
-    user: "10001:10001"
-    ports:
-      # Only on this host. To reach it from elsewhere, bind to an address and set
-      # MIRRORHUB_IMPORTER_UI_PASSWORD (and MIRRORHUB_IMPORTER_UI_HOSTS for host names).
-      - "127.0.0.1:8080:8080"
+    user: "${IMPORTER_UI_USER:-10001:10001}"
+    # No published port: only Caddy reaches the UI (importer-ui:8080).
+    expose:
+      - "8080"
     environment:
       MIRRORHUB_IMPORTER_CONFIG: /etc/mirrorhub/importer.toml
-      # MIRRORHUB_IMPORTER_UI_PASSWORD: change-me
-      # MIRRORHUB_IMPORTER_UI_HOSTS: importer.example.org
+      MIRRORHUB_IMPORTER_UI_PASSWORD: ${IMPORTER_UI_PASSWORD:?set IMPORTER_UI_PASSWORD in contrib/importer-ui/.env}
+      MIRRORHUB_IMPORTER_UI_HOSTS: ${IMPORTER_UI_HOSTNAME:?set IMPORTER_UI_HOSTNAME in contrib/importer-ui/.env}
     volumes:
       - /etc/mirrorhub/importer.toml:/etc/mirrorhub/importer.toml:ro
       - /mnt/repository/export:/mnt/repository/export:ro   # export_dir (inbox), read only
       - /mnt/import:/mnt/import                              # mirror_root and state_dir
       - /var/lib/mirrorhub-importer:/var/lib/mirrorhub-importer   # events_dir, reports
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Nothing to keep: the certificate comes from your CA, not from Caddy.
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /data:rw,noexec,nosuid,size=16m
+      - /config:rw,noexec,nosuid,size=16m
+    environment:
+      IMPORTER_UI_HOSTNAME: ${IMPORTER_UI_HOSTNAME:?set IMPORTER_UI_HOSTNAME in contrib/importer-ui/.env}
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /config
+    depends_on:
+      importer-ui:
+        condition: service_healthy
+    ports:
+      # HTTPS only. IMPORTER_UI_BIND limits it to one address of the host (default all).
+      - "${IMPORTER_UI_BIND:-0.0.0.0}:${IMPORTER_UI_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # importer-ui.crt (certificate + intermediate CA certificates) and
+      # importer-ui.key, issued by your CA (docs/importer-ui.md, "HTTPS with your CA").
+      - ${IMPORTER_UI_TLS_DIR:-/etc/mirrorhub/tls}:/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

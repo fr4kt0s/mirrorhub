@@ -165,3 +165,13 @@ def test_import_index_checks_after_importing(
     # nothing pending: the indices are checked again, without --index not at all
     assert main([*base, "import", "--slug", "ubuntu", "--index"]) == 12
     assert main([*base, "import", "--slug", "ubuntu"]) == 0
+
+
+def test_docker_image_gets_every_package_of_the_pyz() -> None:
+    """Dockerfile.importer copies what scripts/build_importer.py packs (0.10.0 bug)."""
+    root = Path(__file__).resolve().parents[1]
+    dockerfile = (root / "Dockerfile.importer").read_text(encoding="utf-8")
+    script = (root / "scripts" / "build_importer.py").read_text(encoding="utf-8")
+    for package in ("importer", "indexcheck"):
+        assert f'SOURCE / "{package}"' in script
+        assert f"COPY src/mirrorhub/{package} src/mirrorhub/{package}" in dockerfile

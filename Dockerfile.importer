@@ -13,6 +13,7 @@ WORKDIR /src
 COPY scripts/build_importer.py scripts/build_importer.py
 COPY src/mirrorhub/__init__.py src/mirrorhub/verify.py src/mirrorhub/buildinfo.py src/mirrorhub/
 COPY src/mirrorhub/importer src/mirrorhub/importer
+COPY src/mirrorhub/indexcheck src/mirrorhub/indexcheck
 # Commit shown by --version and the UI; the build context usually has no git (make passes it).
 ARG MIRRORHUB_COMMIT=
 RUN MIRRORHUB_COMMIT="${MIRRORHUB_COMMIT}" python scripts/build_importer.py --output /out/mirrorhub-importer.pyz

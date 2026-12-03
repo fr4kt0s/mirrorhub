@@ -19,6 +19,16 @@ by this number.
 
 ## [Unreleased]
 
+### Importer (receiver)
+
+- Fixed: the Docker image of the importer (`make importer-image`,
+  `Dockerfile.importer`) lacked `mirrorhub/indexcheck`, so the 0.10.0 importer in
+  the container failed at start. The build now stops when a package is missing.
+- `contrib/importer-ui`: the web UI behind Caddy with HTTPS and a certificate of
+  your own CA (or ACME), reachable from the network with a password;
+  `make importer-ui-images` saves both images as one file for a receiver without
+  internet (docs/importer-ui.md, "Docker instead of steps 1, 4 and 5").
+
 ### Uploader (sender)
 
 - New pickup tool `mirrorhub-uploader.pyz` (`make uploader`, standard library
