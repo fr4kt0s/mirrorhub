@@ -22,8 +22,15 @@ services:
       - "8080"
     environment:
       MIRRORHUB_IMPORTER_CONFIG: /etc/mirrorhub/importer.toml
-      MIRRORHUB_IMPORTER_UI_PASSWORD: ${IMPORTER_UI_PASSWORD:?set IMPORTER_UI_PASSWORD in contrib/importer-ui/.env}
+      # The password: set it once with
+      #   docker compose -f contrib/importer-ui/compose.yml run --rm importer-ui ui-auth password
+      # (stored as a hash in the state directory). IMPORTER_UI_PASSWORD (plain text) is
+      # only a fallback. Without either the UI refuses to start.
+      MIRRORHUB_IMPORTER_UI_PASSWORD: ${IMPORTER_UI_PASSWORD:-}
+      MIRRORHUB_IMPORTER_UI_REQUIRE_LOGIN: "1"
       MIRRORHUB_IMPORTER_UI_HOSTS: ${IMPORTER_UI_HOSTNAME:?set IMPORTER_UI_HOSTNAME in contrib/importer-ui/.env}
+      # The address the browser uses; security keys (FIDO2) are bound to its host name.
+      MIRRORHUB_IMPORTER_UI_ORIGIN: https://${IMPORTER_UI_HOSTNAME}:${IMPORTER_UI_HTTPS_PORT:-8443}
     volumes:
       - /etc/mirrorhub/importer.toml:/etc/mirrorhub/importer.toml:ro
       - /mnt/repository/export:/mnt/repository/export:ro   # export_dir (inbox), read only

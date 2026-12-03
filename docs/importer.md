@@ -191,9 +191,11 @@ client imports is not supported (the server's local lock does not see the client
 ## Web UI
 
 `python3 mirrorhub-importer.pyz --config importer.toml serve` starts a small web
-interface with all commands of this page (no login by default, listens on
-127.0.0.1:8080); Docker image: `make importer-image`. See
-[importer-ui.md](importer-ui.md).
+interface with all commands of this page (listens on 127.0.0.1:8080). Its login:
+`ui-auth password` stores the password as a hash; optionally FIDO2 security keys
+(`ui-auth status|mode|remove-key` for recovery). Docker image with HTTPS:
+`contrib/importer-ui/`. See [importer-ui.md](importer-ui.md) and, for its
+certificates, [importer-ui-certificates.md](importer-ui-certificates.md).
 
 ## Event files for monitoring
 

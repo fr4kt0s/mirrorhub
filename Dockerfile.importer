@@ -6,7 +6,8 @@
 #   docker run ... mirrorhub-importer import --all    # any CLI command instead
 #
 # The image holds exactly the file `make importer` builds (mirrorhub-importer.pyz,
-# standard library only) plus zstd and gpgv.
+# standard library only) plus zstd, gpgv and the Python package cryptography (same
+# hashed versions as the sender, requirements.txt) for security key logins in the UI.
 
 FROM python:3.12-slim AS build
 WORKDIR /src
@@ -14,6 +15,7 @@ COPY scripts/build_importer.py scripts/build_importer.py
 COPY src/mirrorhub/__init__.py src/mirrorhub/verify.py src/mirrorhub/buildinfo.py src/mirrorhub/
 COPY src/mirrorhub/importer src/mirrorhub/importer
 COPY src/mirrorhub/indexcheck src/mirrorhub/indexcheck
+COPY src/mirrorhub/security/__init__.py src/mirrorhub/security/fido2.py src/mirrorhub/security/
 # Commit shown by --version and the UI; the build context usually has no git (make passes it).
 ARG MIRRORHUB_COMMIT=
 RUN MIRRORHUB_COMMIT="${MIRRORHUB_COMMIT}" python scripts/build_importer.py --output /out/mirrorhub-importer.pyz
@@ -22,6 +24,15 @@ FROM python:3.12-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends zstd gpgv \
     && rm -rf /var/lib/apt/lists/*
+# cryptography (with cffi, pycparser) from the hashed lock of the sender: security keys.
+COPY requirements.txt /tmp/requirements.txt
+RUN awk '/^(cffi|cryptography|pycparser)==/{p=1} p{print} p && !/\\$/{p=0}' \
+        /tmp/requirements.txt > /tmp/fido2-requirements.txt \
+    && grep -q '^cryptography==' /tmp/fido2-requirements.txt \
+    && PIP_DISABLE_PIP_VERSION_CHECK=1 pip install --no-cache-dir --require-hashes --no-deps \
+        -r /tmp/fido2-requirements.txt \
+    && rm /tmp/requirements.txt /tmp/fido2-requirements.txt \
+    && python -c "import cryptography.hazmat.primitives.asymmetric.ec"
 COPY --from=build /out/mirrorhub-importer.pyz /app/mirrorhub-importer.pyz
 ENV PYTHONUNBUFFERED=1 \
     MIRRORHUB_IMPORTER_CONFIG=/config/importer.toml \

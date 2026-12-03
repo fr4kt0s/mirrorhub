@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from mirrorhub import buildinfo, indexcheck
-from mirrorhub.importer import events, permissions, progress, repair, tree
+from mirrorhub.importer import events, permissions, progress, repair, tree, uiauth
 from mirrorhub.importer.adopt import adopt
 from mirrorhub.importer.apply import (
     Options,
@@ -199,7 +199,7 @@ def _parser() -> argparse.ArgumentParser:
     web = commands.add_parser(
         "serve",
         parents=[common],
-        help="web UI for all commands (no login by default; see docs/importer-ui.md)",
+        help="web UI for all commands (login: ui-auth; see docs/importer-ui.md)",
     )
     web.add_argument(
         "--listen",
@@ -207,7 +207,91 @@ def _parser() -> argparse.ArgumentParser:
         metavar="HOST:PORT",
         help="address to listen on (default 127.0.0.1:8080 or MIRRORHUB_IMPORTER_UI_LISTEN)",
     )
+    auth = commands.add_parser(
+        "ui-auth",
+        parents=[common],
+        help="login of the web UI: password, login mode, security keys (docs/importer-ui.md)",
+    )
+    actions = auth.add_subparsers(dest="auth_action", required=True)
+    actions.add_parser("status", help="show password, login mode and registered keys")
+    password = actions.add_parser(
+        "password", help="set the password (asked twice; stored as a scrypt hash)"
+    )
+    password.add_argument(
+        "--stdin", action="store_true", help="read the password from the first line of stdin"
+    )
+    mode = actions.add_parser("mode", help="set the login mode")
+    mode.add_argument("mode", choices=list(uiauth.MODES))
+    remove = actions.add_parser("remove-key", help="remove a security key")
+    which_key = remove.add_mutually_exclusive_group(required=True)
+    which_key.add_argument("--id", help="credential id as shown by ui-auth status")
+    which_key.add_argument("--all", dest="all_keys", action="store_true", help="every key")
     return parser
+
+
+def _ui_auth(config: Config, arguments: argparse.Namespace) -> int:
+    """``ui-auth``: manage the web UI's login data in <state_dir>/ui-auth/auth.json."""
+    store = uiauth.AuthStore(config.state_dir)
+    data = store.load()
+    action = arguments.auth_action
+    if action == "status":
+        env = bool(os.environ.get("MIRRORHUB_IMPORTER_UI_PASSWORD"))
+        source = (
+            f"stored hash, set {data.password.get('set', '?')}"
+            if data.password
+            else "from MIRRORHUB_IMPORTER_UI_PASSWORD (this shell)"
+            if env
+            else "not stored (the UI uses MIRRORHUB_IMPORTER_UI_PASSWORD if set, else no login)"
+        )
+        print(f"file: {store.path}")
+        print(f"password: {source}")
+        print(f"mode: {data.mode}")
+        print(f"keys: {len(data.keys)}")
+        for key in data.keys:
+            print(
+                f"  {key.name}: id {key.id}, registered {key.created}, "
+                f"last used {key.last_used or 'never'}"
+            )
+        return 0
+    if action == "password":
+        if arguments.stdin:
+            first = sys.stdin.readline().rstrip("\r\n")
+            second = first
+        else:
+            import getpass
+
+            first = getpass.getpass("New password of the importer UI: ")
+            second = getpass.getpass("Repeat: ")
+        if first != second:
+            raise ConfigError("the passwords differ")
+        try:
+            data.password = uiauth.hash_password(first)
+        except uiauth.AuthError as exc:
+            raise ConfigError(str(exc)) from exc
+        store.save(data)
+        print(f"password stored in {store.path}; restart the UI to end open sessions")
+        return 0
+    if action == "mode":
+        if arguments.mode == uiauth.MODES[1] and not data.keys:
+            raise ConfigError("register a security key in the UI first")
+        data.mode = arguments.mode
+        store.save(data)
+        print(f"login mode: {data.mode}")
+        return 0
+    if arguments.all_keys:
+        removed = len(data.keys)
+        data.keys = []
+    else:
+        found = data.key(arguments.id)
+        if found is None:
+            raise ConfigError(f"no key with id {arguments.id!r} (see ui-auth status)")
+        data.keys.remove(found)
+        removed = 1
+    if not data.keys:
+        data.mode = uiauth.MODES[0]
+    store.save(data)
+    print(f"removed {removed} key(s); login mode: {data.mode}")
+    return 0
 
 
 def pending_exports(config: Config, slug: str) -> list[Path]:
@@ -805,6 +889,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ConfigError(f"cannot start the web UI: {exc}") from exc
         if arguments.command == "check":
             return _check(config, arguments)
+        if arguments.command == "ui-auth":
+            try:
+                return _ui_auth(config, arguments)
+            except uiauth.AuthError as exc:
+                raise ConfigError(str(exc)) from exc
         if arguments.command == "adopt":
             result = adopt(
                 config,

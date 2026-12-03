@@ -723,8 +723,11 @@ def test_zipapp_runs_with_the_standard_library_alone(tmp_path: Path) -> None:
         "mirrorhub/_build.py",
     }
     assert "mirrorhub/indexcheck/apt.py" in files
+    assert {"mirrorhub/security/__init__.py", "mirrorhub/security/fido2.py"} <= files
     assert all(
-        name in top_level or name.startswith(("mirrorhub/importer/", "mirrorhub/indexcheck/"))
+        name in top_level
+        or name.startswith(("mirrorhub/importer/", "mirrorhub/indexcheck/"))
+        or name in ("mirrorhub/security/__init__.py", "mirrorhub/security/fido2.py")
         for name in files
     )
 

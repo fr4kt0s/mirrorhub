@@ -24,6 +24,16 @@ by this number.
 - Fixed: the Docker image of the importer (`make importer-image`,
   `Dockerfile.importer`) lacked `mirrorhub/indexcheck`, so the 0.10.0 importer in
   the container failed at start. The build now stops when a package is missing.
+- Importer UI login: `ui-auth password` (command line, or the new *Security* page)
+  stores the password as a scrypt hash in `<state_dir>/ui-auth/auth.json`;
+  `MIRRORHUB_IMPORTER_UI_PASSWORD` is only a fallback. Random session cookies
+  (12 h idle, *Log out*), lockout after 5 failed logins in 15 minutes,
+  `MIRRORHUB_IMPORTER_UI_REQUIRE_LOGIN`. Optional FIDO2 security keys (login mode
+  *password or key* / *password and key*) where `cryptography` is installed (Docker
+  image; `python3-cryptography` on the host) and `MIRRORHUB_IMPORTER_UI_ORIGIN` is
+  set; `ui-auth status|mode|remove-key` for recovery (docs/importer-ui.md, "Access").
+- docs/importer-ui-certificates.md: renew the certificate, replace the CA, change the
+  host name of the importer UI.
 - `contrib/importer-ui`: the web UI behind Caddy with HTTPS and a certificate of
   your own CA (or ACME), reachable from the network with a password;
   `make importer-ui-images` saves both images as one file for a receiver without
