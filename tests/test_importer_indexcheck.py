@@ -175,3 +175,5 @@ def test_docker_image_gets_every_package_of_the_pyz() -> None:
     for package in ("importer", "indexcheck"):
         assert f'SOURCE / "{package}"' in script
         assert f"COPY src/mirrorhub/{package} src/mirrorhub/{package}" in dockerfile
+    assert "src/mirrorhub/security/fido2.py src/mirrorhub/security/" in dockerfile
+    assert "pip install --no-cache-dir --require-hashes" in dockerfile

@@ -1,9 +1,10 @@
 """Build the receiver-side importer as one runnable file: mirrorhub-importer.pyz.
 
 The archive holds only what the importer needs (mirrorhub/__init__.py,
-mirrorhub/verify.py, mirrorhub/importer/*.py, mirrorhub/indexcheck/*.py) and runs
-with the Python standard library alone, so it can be carried through the data diode
-as a single file:
+mirrorhub/verify.py, mirrorhub/importer/*.py, mirrorhub/indexcheck/*.py,
+mirrorhub/security/fido2.py) and runs with the Python standard library alone (fido2.py,
+for security keys in the UI, is only imported when cryptography is installed), so it
+can be carried through the data diode as a single file:
 
     python3 scripts/build_importer.py [--output dist/mirrorhub-importer.pyz]
     python3 mirrorhub-importer.pyz --config importer.toml import --slug ubuntu
@@ -99,7 +100,14 @@ def build(output: Path) -> Path:
         (package / "indexcheck").mkdir()
         for path in sorted((SOURCE / "indexcheck").glob("*.py")):
             shutil.copyfile(path, package / "indexcheck" / path.name)
-        for required in ("importer/__main__.py", "indexcheck/__init__.py"):
+        # Security key check for the UI: imported only if cryptography is installed
+        # (Docker image, python3-cryptography); without it the UI offers passwords only.
+        (package / "security").mkdir()
+        for name in ("__init__.py", "fido2.py"):
+            source = SOURCE / "security" / name
+            if source.is_file():
+                shutil.copyfile(source, package / "security" / name)
+        for required in ("importer/__main__.py", "indexcheck/__init__.py", "security/fido2.py"):
             if not (package / required).is_file():  # e.g. a Docker build context without it
                 raise SystemExit(f"build_importer: {SOURCE / required} is missing")
         (stage / "__main__.py").write_text(ENTRY_POINT, encoding="utf-8")
