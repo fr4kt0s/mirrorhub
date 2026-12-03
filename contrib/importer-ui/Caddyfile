@@ -1,0 +1,36 @@
+{
+	# The container's trust store is read-only, and the certificate comes from your CA.
+	skip_install_trust
+	# Only HTTPS is published; no redirect listener on port 80.
+	auto_https disable_redirects
+}
+
+# IMPORTER_UI_HOSTNAME comes from contrib/importer-ui/.env. The container port is
+# always 8443; IMPORTER_UI_HTTPS_PORT only changes the published host port.
+https://{$IMPORTER_UI_HOSTNAME}:8443 {
+	# Certificate and key issued by your CA (mounted from IMPORTER_UI_TLS_DIR).
+	# importer-ui.crt: server certificate first, then the intermediate CA
+	# certificates (not the root); importer-ui.key: unencrypted private key.
+	tls /certs/importer-ui.crt /certs/importer-ui.key
+
+	# Alternative: your CA speaks ACME (e.g. step-ca, Smallstep, AD CS with an ACME
+	# gateway). Replace the tls line above with the block below; Caddy then requests
+	# and renews the certificate itself. Remove the tmpfs for /data in compose.yml
+	# (or mount a volume), so the certificate survives restarts.
+	#
+	# tls {
+	# 	ca https://ca.example.org/acme/acme/directory
+	# 	ca_root /certs/root-ca.crt
+	# }
+
+	encode zstd gzip
+
+	# The UI's forms are small; nothing larger reaches it.
+	request_body {
+		max_size 1MB
+	}
+
+	# Caddy passes the browser's Host header (with port) unchanged, which the UI
+	# compares with the Origin of every form post.
+	reverse_proxy importer-ui:8080
+}

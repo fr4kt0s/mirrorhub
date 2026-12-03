@@ -133,25 +133,104 @@ port with the firewall.
 
 ### Docker instead of steps 1, 4 and 5
 
+`contrib/importer-ui/` runs the UI in a container and Caddy in front of it with
+HTTPS and a certificate of your own CA. The UI is reachable only through Caddy;
+login with a password.
+
+**1. Images.** `make importer-image` builds `mirrorhub-importer` (the `.pyz` from
+`make importer` plus `zstd` and `gpgv`, user 10001, `serve` on port 8080). The build
+needs internet (base image, Debian packages), the receiver usually has none: build
+both images on the sender side and carry them as one file:
+
 ```sh
-make importer-image            # image mirrorhub-importer from Dockerfile.importer
-docker compose -f contrib/importer-ui/compose.yml up -d
+make importer-ui-images       # dist/importer-ui-images.tar.gz (+ .sha256): mirrorhub-importer, caddy:2-alpine
 ```
 
-The image contains exactly the `.pyz` from `make importer` plus `zstd` and `gpgv`,
-runs as user 10001 and starts `serve` on port 8080. Adjust
-`contrib/importer-ui/compose.yml` first:
+On the receiver, after the diode:
 
-- mount the host directories **at the same paths** inside the container, so
-  `importer.toml` works unchanged for the CLI on the host and in the container
-  (inbox read-only; mirror tree, state, events and report directories writable);
-- `user:` must be the owner of the mirror tree and the state directory on the host
-  (`id -u`, `id -g`), also on NFS;
-- the port is published on `127.0.0.1` only; password and host names as in step 6
-  under `environment:`.
+```sh
+sha256sum -c importer-ui-images.tar.gz.sha256
+docker load -i importer-ui-images.tar.gz
+```
+
+The files of `contrib/importer-ui/` (`compose.yml`, `Caddyfile`, `.env.example`)
+go along with them, e.g. as a copy of the checkout's directory.
+
+**2. Certificate from your CA.** Key and request on the receiver (the key stays
+there):
+
+```sh
+sudo mkdir -p /etc/mirrorhub/tls && cd /etc/mirrorhub/tls
+sudo openssl req -new -newkey rsa:3072 -nodes \
+  -keyout importer-ui.key -out importer-ui.csr \
+  -subj "/CN=importer.example.org" \
+  -addext "subjectAltName=DNS:importer.example.org"
+```
+
+Let your CA sign `importer-ui.csr` as a TLS server certificate. Put the signed
+certificate **and** the intermediate CA certificates (not the root) into
+`importer-ui.crt`, server certificate first:
+
+```sh
+cat server.crt intermediate.crt | sudo tee importer-ui.crt >/dev/null
+sudo chown root:root importer-ui.key importer-ui.crt
+sudo chmod 600 importer-ui.key && sudo chmod 644 importer-ui.crt
+openssl x509 -in importer-ui.crt -noout -subject -ext subjectAltName -enddate
+```
+
+Caddy runs as root inside its container without capabilities, so the key must
+belong to root. If your CA speaks ACME (step-ca, AD CS with an ACME gateway),
+Caddy can request and renew the certificate itself: see the comment in
+`contrib/importer-ui/Caddyfile`. Clients must trust your root CA (as for every
+other internal service).
+
+**3. Settings.** `contrib/importer-ui/.env`:
+
+```sh
+cp contrib/importer-ui/.env.example contrib/importer-ui/.env
+chmod 600 contrib/importer-ui/.env
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `IMPORTER_UI_HOSTNAME` | host name in the browser, must be in the certificate |
+| `IMPORTER_UI_PASSWORD` | password of the UI (required; `openssl rand -base64 24`) |
+| `IMPORTER_UI_HTTPS_PORT` | published HTTPS port (default 8443; 443 also works) |
+| `IMPORTER_UI_BIND` | host address to listen on (default `0.0.0.0` = all) |
+| `IMPORTER_UI_TLS_DIR` | directory with `importer-ui.crt` and `importer-ui.key` (default `/etc/mirrorhub/tls`) |
+| `IMPORTER_UI_USER` | owner of mirror tree and state directory on the host, `uid:gid` (also on NFS) |
+
+In `contrib/importer-ui/compose.yml`, adjust the volumes: mount the host
+directories **at the same paths** inside the container, so `importer.toml` works
+unchanged for the CLI on the host and in the container (inbox read-only; mirror
+tree, state, events and report directories writable).
+
+**4. Start and test.**
+
+```sh
+docker compose -f contrib/importer-ui/compose.yml up -d
+docker compose -f contrib/importer-ui/compose.yml ps         # both healthy
+curl -sS --cacert /path/to/root-ca.crt https://importer.example.org:8443/health
+```
+
+Then open `https://importer.example.org:8443/` and log in with the password.
+Limit the port with the firewall to the admin network, e.g.
+`ufw allow from 10.0.0.0/24 to any port 8443 proto tcp`.
+
+Renewed certificate (files replaced): `docker compose -f contrib/importer-ui/compose.yml restart proxy`.
 
 Any CLI command also runs in the container, for example
 `docker compose -f contrib/importer-ui/compose.yml run --rm importer-ui import --all`.
+
+Errors:
+
+- *Host not allowed*: the browser address is not `IMPORTER_UI_HOSTNAME`.
+- Pages load, but every button answers *403*: the browser address and the Host
+  header differ (another proxy in front of Caddy that rewrites the Host header).
+- Caddy does not start (`docker compose … logs proxy`): certificate or key missing,
+  not readable for root, or the key does not match the certificate
+  (`openssl x509 -noout -modulus -in importer-ui.crt | sha256sum` and
+  `openssl rsa -noout -modulus -in importer-ui.key | sha256sum` must agree).
 
 ## Pages
 
