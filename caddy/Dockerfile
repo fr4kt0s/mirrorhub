@@ -5,7 +5,10 @@ ARG PGID=1000
 
 USER root
 
-RUN apk add --no-cache libcap \
+# apk upgrade: security updates of the Alpine packages in the base image (cached like
+# every layer: rebuild with --pull --no-cache to take new ones).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache libcap \
  && if [ -n "$(getcap /usr/bin/caddy)" ]; then \
         setcap -r /usr/bin/caddy; \
     fi \

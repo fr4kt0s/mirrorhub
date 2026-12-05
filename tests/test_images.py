@@ -31,3 +31,16 @@ def test_host_bind_volumes_are_mounted_with_nocopy() -> None:
             assert isinstance(mount, dict), f"{name}: use the long syntax with nocopy"
             assert mount.get("volume", {}).get("nocopy") is True, f"{name}: {source}"
     assert seen == 5
+
+
+def test_images_install_pending_security_updates() -> None:
+    """Base images lag behind Debian/Alpine security updates; every image upgrades."""
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    start = dockerfile.index(" AS apt-base\n")
+    block = dockerfile[start : dockerfile.find("\nFROM ", start)]
+    assert "apt-get upgrade -y" in block
+    stages = ("web", "worker", "worker-debmirror", "worker-rsync", "worker-wget")
+    for stage in (*stages, "worker-ftpsync", "worker-export"):
+        assert f"FROM apt-base AS {stage}\n" in dockerfile, stage
+    assert "apt-get upgrade -y" in (ROOT / "Dockerfile.importer").read_text()
+    assert "apk upgrade --no-cache" in (ROOT / "caddy" / "Dockerfile").read_text()
