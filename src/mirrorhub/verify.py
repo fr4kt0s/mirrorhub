@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,53 @@ def _load_inventory(path: Path) -> dict[str, dict[str, Any]]:
             raise VerificationError("invalid inventory entry")
 
     return value
+
+
+MAX_LINK_HOPS = 40  # like the Linux kernel's limit for one path lookup
+
+
+def _resolves_inside(links: Mapping[str, str], path: str) -> bool:
+    """Return False if the symlink at path, followed like the kernel would, leaves the root.
+
+    Each target component is applied in turn: ``..`` leaves the current directory and a
+    component that is itself a symlink of the inventory is replaced by its target,
+    relative to that link's directory. A purely textual check (``posixpath.normpath``)
+    misses chains: with ``d/l -> ..`` the target ``l/..`` of ``d/l2`` looks like ``d``
+    but is the parent of the root. Parents of inventory paths are real directories
+    (inventories contain no path below another entry). A loop (more than
+    MAX_LINK_HOPS links) cannot be resolved and therefore not escape.
+    """
+    if links[path].startswith("/"):
+        return False
+    current = path.split("/")[:-1]
+    pending = list(reversed(links[path].split("/")))
+    hops = 0
+    while pending:
+        part = pending.pop()
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not current:
+                return False
+            current.pop()
+            continue
+        candidate = "/".join([*current, part])
+        target = links.get(candidate)
+        if target is None:
+            current.append(part)
+            continue
+        hops += 1
+        if hops > MAX_LINK_HOPS:
+            return True
+        if target.startswith("/"):
+            return False
+        pending.extend(reversed(target.split("/")))
+    return True
+
+
+def escaping_links(links: Mapping[str, str]) -> list[str]:
+    """Return the symlinks (path → target) whose resolution leaves the root, sorted."""
+    return sorted(path for path in links if not _resolves_inside(links, path))
 
 
 def _resolve_export(directory: Path) -> Path:

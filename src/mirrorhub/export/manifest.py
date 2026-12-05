@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from mirrorhub.verify import escaping_links
+
 Inventory = dict[str, dict[str, Any]]
 Pulse = Callable[[float | None, str], None]
 
@@ -68,6 +70,26 @@ def validate_link(path: str, target: str) -> None:
     resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
     if resolved == ".." or resolved.startswith("../"):
         raise ExportError(f"symlink escapes repository: {path!r}")
+
+
+def check_link_chains(inventory: Inventory) -> None:
+    """Raise ExportError if a symlink leaves the repository through other symlinks.
+
+    validate_link checks each target as text; with ``d/l -> ..`` the link
+    ``d/l2 -> l/..`` passes that check but points to the parent of the repository root.
+    The importer refuses such an inventory too, so stop here with a clear message.
+    """
+    links = {
+        relative: entry["target"]
+        for relative, entry in inventory.items()
+        if entry.get("type") == "symlink"
+    }
+    escaping = escaping_links(links)
+    if escaping:
+        more = f" (and {len(escaping) - 1} more)" if len(escaping) > 1 else ""
+        raise ExportError(
+            f"symlink escapes repository through other symlinks: {escaping[0]!r}{more}"
+        )
 
 
 def _identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
@@ -317,6 +339,8 @@ def snapshot(
                 batch = entries[start : start + _BATCH]
                 for item, result in zip(batch, pool.map(task, batch), strict=True):
                     collect(item[0], result)
+
+    check_link_chains(inventory)
 
     if cache is not None:
         cache.clear()
