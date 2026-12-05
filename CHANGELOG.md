@@ -26,6 +26,12 @@ by this number.
   `docker compose build --pull`; the new handbook section 4.10 explains why cached
   layers keep rsync, wget and gpgv at old versions, when to rebuild with
   `--pull --no-cache` and how to check the installed versions.
+- Symlink chains: the sender's inventory and the importer checked every symlink
+  target only as text, so `d/l2 -> l/..` next to `d/l -> ..` passed although it
+  points above the repository root (same class as rsync CVE-2024-12088). Targets
+  are now followed through the inventory's other symlinks; the sender stops the
+  sync inventory or export with "symlink escapes repository through other
+  symlinks", the importer refuses the export, `check` and `adopt` (exit code 3).
 
 ### Development
 

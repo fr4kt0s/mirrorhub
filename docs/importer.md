@@ -118,7 +118,8 @@ estimate if the tree has extra paths.
 1. The checks of `mirrorhub.verify.verify()` run first, except hashing the archive
    parts: every other file in `MANIFEST.sha256` (`files.json`, `manifest.json`,
    `deleted.txt`) is hashed, the parts must exist and be listed. Then extra checks:
-   slug and export id match the directory, contiguous part numbering, symlink targets,
+   slug and export id match the directory, contiguous part numbering, symlink targets
+   (also followed through other symlinks: none may lead above the repository root),
    path conflicts. With `--verify-first` the unmodified `verify()` runs and hashes the
    parts up front as well (reads the archive twice).
 2. Optional `gpgv` check against a keyring from the config; never from the export.

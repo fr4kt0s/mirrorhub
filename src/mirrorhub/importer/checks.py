@@ -20,7 +20,13 @@ from mirrorhub.importer.errors import (
     VerificationFailed,
 )
 from mirrorhub.importer.logs import log_event
-from mirrorhub.verify import CHECKSUM_EXCLUSIONS, FORMAT_VERSION, VerificationError, verify
+from mirrorhub.verify import (
+    CHECKSUM_EXCLUSIONS,
+    FORMAT_VERSION,
+    VerificationError,
+    escaping_links,
+    verify,
+)
 
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 EXPORT_ID_RE = re.compile(r"^\d{8}T\d{6}Z-(full|incr)$")
@@ -74,7 +80,11 @@ def safe_relative(value: str) -> bool:
 
 
 def safe_link(path: str, target: object) -> bool:
-    """Return True if a symlink at path with this target stays inside the repository."""
+    """Return True if a symlink at path with this target stays inside the repository.
+
+    Textual check of one link; chains through other links are checked for the whole
+    inventory by ``mirrorhub.verify.escaping_links`` (``_check_inventory``).
+    """
     if (
         not isinstance(target, str)
         or not target
@@ -284,6 +294,7 @@ def _sender_commit(metadata: dict[str, Any]) -> str | None:
 
 
 def _check_inventory(inventory: Inventory) -> None:
+    links: dict[str, str] = {}
     for relative, entry in inventory.items():
         if entry["type"] == "symlink":
             target = entry.get("target")
@@ -292,11 +303,19 @@ def _check_inventory(inventory: Inventory) -> None:
             assert isinstance(target, str)
             if hashlib.sha256(target.encode("utf-8")).hexdigest() != entry["sha256"]:
                 raise VerificationFailed(f"symlink digest mismatch: {relative!r}")
+            links[relative] = target
         parent = posixpath.dirname(relative)
         while parent:
             if parent in inventory:
                 raise VerificationFailed(f"inventory path conflict: {relative!r} under {parent!r}")
             parent = posixpath.dirname(parent)
+    # safe_link checks each target as text; a chain of links can still leave the root.
+    escaping = escaping_links(links)
+    if escaping:
+        raise VerificationFailed(
+            f"symlink leaves the repository through other symlinks: {escaping[0]!r}"
+            + (f" (and {len(escaping) - 1} more)" if len(escaping) > 1 else "")
+        )
 
 
 @dataclass(frozen=True)

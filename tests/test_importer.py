@@ -326,6 +326,15 @@ def test_tampered_archive_fails_checksum(config: Config) -> None:
     assert StateStore(config.state_dir, "ubuntu").load().last_export_id is None
 
 
+def test_symlink_chain_leaving_the_repository_is_refused(config: Config) -> None:
+    """safe_link accepts each target; the chain d/l2 -> l/.. (d/l -> ..) leaves the root."""
+    tree = {**T1, "d/l": lnode(".."), "d/l2": lnode("l/..")}
+    export = build_export(config.export_dir, "20261101T000000Z", "full", tree)
+    with pytest.raises(VerificationFailed, match="through other symlinks: 'd/l2'"):
+        import_export(export, config, Options())
+    assert read_tree(config.mirror_root / "ubuntu") == {}
+
+
 def test_tampered_manifest_checksum(config: Config) -> None:
     export = build_export(config.export_dir, "20261101T000000Z", "full", T1)
     (export / "deleted.txt").write_text("evil\n")

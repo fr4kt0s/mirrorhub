@@ -133,7 +133,11 @@ new export skips them (see docs/importer.md). The next regular incremental expor
 builds on the new export.
 
 The inventory includes relative path, type, size, nanosecond mtime and SHA-256.
-Symlink entries also contain their relative target.
+Symlink entries also contain their relative target. A target is never absolute
+and, followed through the inventory's other symlinks as the kernel would, never
+leads above the repository root (`d/l -> ..` is allowed, `d/l2 -> l/..` next to it
+is not). The sender refuses to inventory such a tree; the importer refuses such an
+inventory (exit code 3).
 
 Only new or changed entries enter the archive. Removed paths enter deleted.txt.
 

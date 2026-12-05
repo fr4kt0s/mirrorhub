@@ -55,6 +55,23 @@ def test_escaping_symlink_is_rejected(tmp_path: Path) -> None:
         manifest.snapshot(tmp_path)
 
 
+def test_symlink_chain_escaping_the_root_is_rejected(tmp_path: Path) -> None:
+    """Each target alone looks harmless; together d/l2 points above the root."""
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "l").symlink_to("..")
+    (tmp_path / "d" / "l2").symlink_to("l/..")
+    with pytest.raises(manifest.ExportError, match=r"other symlinks: 'd/l2'"):
+        manifest.snapshot(tmp_path)
+
+
+def test_symlink_chain_inside_the_root_is_recorded(tmp_path: Path) -> None:
+    (tmp_path / "dists" / "noble").mkdir(parents=True)
+    (tmp_path / "dists" / "stable").symlink_to("noble")
+    (tmp_path / "current").symlink_to("dists/stable/../noble")
+    inventory = manifest.snapshot(tmp_path)
+    assert inventory["current"]["type"] == "symlink"
+
+
 @pytest.mark.parametrize("value", ["../x", "/etc/passwd", "a\nb", "a/../b"])
 def test_unsafe_paths_are_rejected(value: str) -> None:
     with pytest.raises(manifest.ExportError):
