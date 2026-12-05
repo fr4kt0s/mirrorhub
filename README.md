@@ -163,10 +163,11 @@ Run the existing vendor script on a connected machine:
 sh scripts/vendor_htmx.sh
 ```
 
-Commit the resulting static file.
-
-The current vendor script prints a hash but does not enforce an independently
-recorded expected hash. Resolve that release-checklist item before production.
+The script saves the file only if its SHA-384 hash matches `EXPECTED_SHA384`,
+the integrity value htmx publishes for the pinned version; commit the file.
+`tests/test_vendored_assets.py` checks the committed file against the same value.
+To update htmx, change `VERSION` and `EXPECTED_SHA384` (from htmx's documentation,
+not from the downloaded file) together.
 
 ## First deployment
 
@@ -427,7 +428,7 @@ be edited by hand within an allowlist of options; details in
 
 The web data mount is read-only. Workers write mirror data.
 
-Review the current builder limitations in docs/release-checklist.md before
+Review the known limitations in docs/release-checklist.md before
 starting large or production mirrors.
 
 ## Worker scaling

@@ -1,93 +1,86 @@
-# Importer handoff
+# Release checklist
 
-Shared exchange file between the MirrorHub sender-side session and the receiver-side importer session. Keep it factual; update the status section after each work step.
+Steps for every MirrorHub release. Versioning rules (patch, minor, major) and the
+changes per version are in [CHANGELOG.md](../CHANGELOG.md); host procedures in
+[operations-handbook.md](operations-handbook.md).
 
-## Prompt for the importer session
+## 1. Before the release
 
-### Role
+- [ ] Every pull request meant for this version is merged; both CI jobs (`check`,
+      `stack`) are green on `master`.
+- [ ] `## [Unreleased]` in `CHANGELOG.md` lists every user-visible change.
+- [ ] Choose the version from the rules in `CHANGELOG.md`. A changed public
+      interface needs a major version: export format (`format_version`), importer
+      command line or exit codes, `MIRRORHUB_*` variables, YAML format.
+- [ ] Note whether the release adds a database migration (new revision) and whether
+      receivers need a new importer.
+- [ ] Dependencies: review `uv.lock` for updates and known vulnerabilities; base
+      images and operating-system packages are not pinned by the lockfile.
+- [ ] Vendored htmx unchanged, or updated only with `scripts/vendor_htmx.sh` and a
+      new `EXPECTED_SHA384` taken from htmx's published integrity value
+      (`tests/test_vendored_assets.py` checks the committed file).
 
-Develop the receiver-side importer for MirrorHub (Python 3.12). MirrorHub is the sender: it builds offline APT/Arch mirrors and writes export packages into a drop folder; an external data-diode tool transfers them to an air-gapped network. The importer applies those exports to a local mirror tree. It does not exist yet.
+## 2. Release pull request
 
-### Assumptions (confirm before coding)
+Branch `release/X.Y.Z`:
 
-- Standalone, stdlib-only CLI, runnable with plain Python 3.12 (like `mirrorhub.verify`). No FastAPI/SQLModel/DB dependency.
-- Target is a filesystem mirror tree per repository slug.
-- zstd decompression may need the external `zstd` binary; fail clearly if missing.
+- [ ] Version in `src/mirrorhub/__init__.py` and `pyproject.toml`; refresh `uv.lock`
+      (`uv lock`).
+- [ ] `README.md`, section *Release status*: version and state.
+- [ ] `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD` with a short
+      summary (migration revision, `format_version`, importer changes) and upgrade
+      notes for sender and receiver; add a new empty `## [Unreleased]` above it.
+- [ ] CI green; merge after the owner approves.
 
-### Export format
+## 3. Build and check on the hosts
 
-Authoritative sources: `docs/export-contract.md`, `src/mirrorhub/verify.py`, `src/mirrorhub/export/job.py`.
+Sender:
 
-Location: `EXPORT_DIR/<repo-slug>/<YYYYMMDDThhmmssZ>-<full|incr>/`
+- [ ] Back up the database and `export-meta/` outside the checkout and the state
+      volume (handbook 2.1).
+- [ ] `git switch master && git pull --ff-only`, `docker compose build`,
+      `docker compose up -d`.
+- [ ] `MIRRORHUB_URL=https://<host>:8443 sh scripts/smoke_test.sh`: 8/8.
+- [ ] Database revision as stated in the changelog (handbook 1.1); page footer shows
+      the new version and commit.
 
-Files (flat directory, no subdirectories, no symlinks):
+Receiver:
 
-- `data.tar` or `data.tar.zst`, optionally split into `.00000`, `.00001`, ... parts. Reassemble in numeric order before decompression/extraction.
-- `MANIFEST.sha256`: lines `<64-hex sha256>  <filename>` (two spaces); covers every file except `.done`, `MANIFEST.sha256`, `MANIFEST.sha256.sig`.
-- `manifest.json`: `format_version` == 1, `mode` (`full`|`incr`), `export_id`, `repo`, `base_export_id` (null for full, required for incr), `created_at`, `archive_format`, `archive_parts`, `payload_paths`, `counts` {inventory, payload, deleted}, `sizes`, `tool_versions`.
-- `files.json`: complete inventory, `relative_path -> {type: file|symlink, size, mtime_ns, sha256}`; symlinks also carry `target`.
-- `deleted.txt`: one removed relative path per line.
-- `MANIFEST.sha256.sig`: optional detached GPG signature over `MANIFEST.sha256`.
-- `.done`: written last; content equals `export_id`. Ignore `*.tmp` directories and directories without `.done`.
+- [ ] `make importer` (and `make uploader`, `make importer-ui-images` where used) on
+      the sender from the same checkout; carry the files with their `.sha256`.
+- [ ] `sha256sum -c`, then `python3 mirrorhub-importer.pyz --version` shows the same
+      commit as the sender footer.
+- [ ] One import and `check --all` without differences or permission warnings.
 
-Relative paths: non-empty, no leading `/`, no backslash, no empty/`.`/`..` segments, no control characters.
+Both:
 
-### Semantics
+- [ ] The handbook checklist items that cover this release's changes
+      (`docs/operations-handbook.md`, section 3 *Pending tests*).
 
-- Full: no base, payload equals the complete inventory, no deletions.
-- Incremental: payload holds new or changed entries only; removed paths are in `deleted.txt` and never in the inventory. Apply chains in base order (`base_export_id` -> `export_id`).
-- A path counts as changed if its whole inventory entry (type, size, mtime_ns, sha256, target) differs from the previous one.
-- After applying an export, the resulting tree must match `files.json`.
-- Deduplicate by (repo slug, export_id). Importing the same export twice must be a no-op.
+## 4. After the release
 
-### Archive details
+- [ ] Tag the merge commit: `git tag -a vX.Y.Z -m "MirrorHub X.Y.Z" <commit>` and
+      `git push origin vX.Y.Z`.
+- [ ] Record which version runs on which host.
 
-- `data.tar` is written with `tarfile.PAX_FORMAT`; optional zstd via the external binary; optional byte-wise split.
-- Member names are the plain relative paths (no prefix directory).
-- Members are regular files (mode 0644) and symlinks (SYMTYPE, mode 0777, linkname = relative target). uid/gid 0. No directories, hardlinks or device files; create parent directories yourself.
-- Tar mtime has second resolution only. The exact `mtime_ns` exists only in `files.json`; set it with `os.utime(ns=...)` if the inventory must be reproduced exactly.
-- Symlink inventory `sha256` is the sha256 of the target string.
-- The sender inventory skips directories named `.temp`, `.tmp`, `.mirrorhub`, `.rsync-partial`.
+## 5. Before 1.0.0 (production)
 
-### Requirements
+- [ ] `docs/acceptance-p1.md` signed off on the real sender and receiver.
+- [ ] The known limitations below are accepted or resolved.
+- [ ] Security boundary unchanged: CSP, CSRF, login lockout, proxy trust; no secrets
+      in the repository.
 
-1. Run `mirrorhub.verify.verify()` first (reuse or vendor it); refuse on any `VerificationError`.
-2. Optional signature check: `gpgv --keyring <trusted keyring> MANIFEST.sha256.sig MANIFEST.sha256`. The trusted key is provisioned independently, never taken from the export.
-3. Keep receiver state per slug outside the mirror tree (last applied export_id, history). Reject an incremental whose base does not equal the last applied export; reject gaps; accept a full over existing state only with an explicit `--rebase`.
-4. Safe extraction: stream the tar; reject absolute paths, `..`, backslashes, special files, hardlinks and symlinks leaving the root; verify sha256 and size of every extracted file against `files.json`; never use `extractall` without `filter="data"` or an own member check.
-5. Atomic apply: stage on the same filesystem, validate, then replace; apply `deleted.txt` only after successful extraction; resumable or cleanly reversible; per-repository lock.
-6. Dry-run mode (verify and print planned adds/changes/deletes). Clear exit codes and structured logging.
-7. Never modify or delete the export directory.
-8. pytest coverage: full, incremental chain, deletions, tampered archive/checksum, path-traversal tar member, missing `.done`, wrong base, split parts, zst, idempotent re-import. Code must pass ruff and strict mypy (`ruff.toml`, `pyproject.toml`, `scripts/check.sh`).
+## Known limitations
 
-### Repository conventions
+Check these before starting large or production mirrors:
 
-- Package `src/mirrorhub/`; suggested module `src/mirrorhub/importer/` (`cli.py`, `state.py`, `apply.py`), tests in `tests/`.
-- Initialization files are named exactly `__init__.py`.
-- Follow `docs/release-checklist.md`. Do not weaken the verifier. Do not claim production readiness.
-- Use a new feature branch, small commits; run `sh scripts/check.sh` and `python3 -m pytest -q` before committing.
-
-### First steps
-
-1. Read `README.md`, `docs/export-contract.md`, `src/mirrorhub/verify.py`, `src/mirrorhub/export/job.py`, `pack.py`, `manifest.py`.
-2. Build fixtures for a full and an incremental export (real writer or hand-built) and develop against them.
-3. Report open questions before implementing.
-
-## Session exchange
-
-Update this section after each step. Newest entry on top.
-
-| Date | Session | Status | Notes |
-| --- | --- | --- | --- |
-| 2026-11-08 | sender | Handoff created | Prompt and format description written. Importer not started. |
-
-### Open questions
-
-- Where is the receiver mirror tree located and which layout (per slug) should the importer use?
-- Is GPG signature verification mandatory on the receiver?
-- Which pickup tool delivers exports, and does it preserve file names and `.done`?
-
-### Known issues on the sender side
-
-- `src/mirrorhub/export/_init_.py` has a single underscore on GitHub; it should be `__init__.py`.
-- `src/mirrorhub/export/publish.py` is empty; publication logic lives in `job.py`.
+- **wget file list:** files are fetched one by one, the first failing file stops the
+  job, and every sync downloads all files again.
+- **wget tree:** an upstream root of `/` mirrors the whole host; the architecture
+  filter also skips directories whose names merely contain an architecture
+  (`arm64-tools/`).
+- **wget command field:** a hand-edited command does not follow later changes to the
+  generated options; untick and edit again to pick them up.
+- **Arch mirrors:** old packages in the pool are never deleted.
+- **ftpsync logs:** only rsync error files named `.error` or `.error.log` are copied
+  into the job log.

@@ -19,6 +19,14 @@ by this number.
 
 ## [Unreleased]
 
+### Development
+
+- `scripts/vendor_htmx.sh` saves htmx only if its SHA-384 hash matches the pinned
+  integrity value published by htmx; a test checks the committed file against it.
+- `docs/release-checklist.md` is now the release checklist (before the release,
+  release pull request, host checks, tag, before 1.0.0, known limitations) instead
+  of the old importer start notes.
+
 ## [0.11.0] - 2026-12-03
 
 Sender-side uploader, and the importer web UI reachable over HTTPS with a stored
