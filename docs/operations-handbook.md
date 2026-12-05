@@ -205,10 +205,10 @@ Always back up first (step 1); it is required before migrations that rebuild tab
    diff <(grep -o '^[A-Z_]*=' .env.example | sort) <(grep -o '^[A-Z_]*=' .env | sort)
    ```
 
-3. Build and start:
+3. Build and start (`--pull` takes newer base images; once a month or after security advisories rebuild with `--no-cache` as well, 4.10):
 
    ```sh
-   docker compose build
+   docker compose build --pull
    docker compose up -d --remove-orphans
    docker compose ps
    MIRRORHUB_URL=https://<MIRRORHUB_HOSTNAME>:<HTTPS_PORT> sh scripts/smoke_test.sh
@@ -1001,6 +1001,30 @@ Both set the mode back to "password or security key".
 - *PIN known, to be changed:* `ykman fido access change-pin` (YubiKey Manager), or Yubico Authenticator → *WebAuthn (FIDO2/U2F)* → *Change PIN*. Nothing else changes; the key stays registered.
 - *PIN forgotten or blocked:* there is no recovery. After 8 wrong entries in a row the key's FIDO2 function locks (a correct entry resets the counter; `ykman fido info` shows the remaining tries). Only a FIDO2 reset helps: plug the key in again, within about 5 seconds run `ykman fido reset` and touch the key (or Yubico Authenticator → *Reset*). The reset **deletes all FIDO2 credentials on the key**, for every service, not only MirrorHub (PIV, OATH and OpenPGP on the key are not affected).
 - *After a reset:* log in with the password or the spare key, remove the old entry under *Settings → Security keys* and register the key again; the browser asks for a new PIN. In mode "password and security key" without a working spare key: `scripts/reset_password.sh --security-keys-only` on the host first.
+
+### 4.10 Security updates of the images (sender, receiver UI)
+
+The containers contain programs that talk to untrusted peers: rsync, ftpsync, debmirror and wget fetch from upstream mirrors, gpgv checks their signatures, Python and Caddy serve the web UI. Their security updates come from the base images (`python:3.12-slim-bookworm`, `caddy:2-alpine`) and from Debian/Alpine packages installed at build time (each image also runs `apt-get upgrade` / `apk upgrade`).
+
+A plain `docker compose build` does **not** take new updates: Docker reuses the locally cached base image and every cached `RUN` layer as long as the Dockerfile is unchanged, so packages stay at the version of the first build. Rebuild without the cache once a month and after security advisories for these programs:
+
+```sh
+docker compose build --pull --no-cache
+docker compose pull --ignore-buildable     # services that only use an image
+docker compose up -d --remove-orphans
+```
+
+`--pull` needs access to Docker Hub (README, "Image build cannot reach docker.io"); without it, `--no-cache` still installs the current Debian/Alpine updates on top of the cached base image, but Python and Caddy stay as they are.
+
+Check what is installed:
+
+```sh
+docker compose exec worker sh -c 'rsync --version | head -1; wget --version | head -1; dpkg-query -W rsync wget gpgv debmirror'
+docker compose exec web python -V
+docker compose exec proxy caddy version
+```
+
+Compare with the fixed versions in the Debian security tracker (bookworm has been in Debian LTS since July 2026). The importer image (`make importer-image`) needs the same: `docker build --pull --no-cache -f Dockerfile.importer …`.
 
 ---
 

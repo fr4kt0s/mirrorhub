@@ -50,6 +50,13 @@ RUN printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https:
         printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' \
         "${APT_PROXY}" >> /etc/apt/apt.conf.d/80mirrorhub; \
     fi
+# Security updates for the packages the base image already contains (libc, OpenSSL …):
+# the base image tag is rebuilt upstream only now and then. Like every RUN line this
+# layer is cached, so it takes new updates only with `docker compose build --pull
+# --no-cache` (operations handbook 4.10).
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 
 # ---------- web: UI/API/SSE/scheduler; gnupg + keyring packages for key import ----------
 FROM apt-base AS web

@@ -19,6 +19,14 @@ by this number.
 
 ## [Unreleased]
 
+### Security
+
+- Docker images: every build installs the pending Debian/Alpine security updates
+  of the base image (`apt-get upgrade`, `apk upgrade`). The upgrade steps now use
+  `docker compose build --pull`; the new handbook section 4.10 explains why cached
+  layers keep rsync, wget and gpgv at old versions, when to rebuild with
+  `--pull --no-cache` and how to check the installed versions.
+
 ### Development
 
 - `scripts/vendor_htmx.sh` saves htmx only if its SHA-384 hash matches the pinned

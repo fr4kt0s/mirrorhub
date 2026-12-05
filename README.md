@@ -265,10 +265,15 @@ Run all commands on the Docker host in the project directory.
 
    ```sh
    docker compose down                     # only when the network changed
-   docker compose build
+   docker compose build --pull
    docker compose up -d --remove-orphans
    docker compose ps
    ```
+
+   `--pull` fetches newer base images. Cached build layers keep the Debian
+   packages (rsync, wget, gpgv …) at the version of the first build: once a month
+   and after security advisories rebuild with `docker compose build --pull
+   --no-cache` (operations handbook, section 4.10).
 
    `--remove-orphans` removes containers of services that no longer exist, for
    example the old per-tool workers.
@@ -1186,7 +1191,8 @@ docker compose up -d
 ### Image build cannot reach docker.io
 
 `docker compose build` needs Docker Hub for the base images unless they are
-cached. Do not use `--pull` on hosts without registry access. Check with
+cached. On hosts without registry access leave out `--pull` (the upgrade steps
+use it) and rebuild with `--no-cache` only. Check with
 `docker pull docker.io/library/caddy:2-alpine`.
 
 ### Caddy logs "aborting with incomplete response" for /jobs/<id>/events
