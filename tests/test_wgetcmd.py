@@ -101,3 +101,14 @@ def test_validate_stored_args() -> None:
     assert "not allowed" in (wgetcmd.validate_args(["--execute=x"]) or "")
     assert "malformed" in (wgetcmd.validate_args(["-r"]) or "")
     assert "at most" in (wgetcmd.validate_args(["--recursive"] * 61) or "")
+
+
+def test_convert_links_is_refused_with_its_reason() -> None:
+    """Removed after the security check of 2026-12-05 (wget CVE-2026-58472)."""
+    assert "--convert-links" not in wgetcmd.ALLOWED
+    error = wgetcmd.validate_args(["--recursive", "--convert-links"]) or ""
+    assert "--convert-links is no longer allowed" in error
+    assert "CVE-2026-58472" in error
+    with pytest.raises(wgetcmd.CommandError, match="--convert-links is no longer allowed"):
+        wgetcmd.parse_command("wget --recursive --convert-links", url=URL, target=TARGET)
+    assert "--convert-links" not in _generated()

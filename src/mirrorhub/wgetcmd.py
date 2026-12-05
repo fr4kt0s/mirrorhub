@@ -60,7 +60,6 @@ ALLOWED: dict[str, Opt] = {
     "--relative": _flag(),
     "--page-requisites": _flag(),
     "--adjust-extension": _flag(),
-    "--convert-links": _flag(),
     "--trust-server-names": _flag(),
     "--restrict-file-names": Opt(
         "choices",
@@ -108,6 +107,15 @@ MANAGED = {
     "--directory-prefix": "set by MirrorHub to the repository directory",
     "--timestamping": "added by MirrorHub for every sync",
     "--spider": "added by MirrorHub for dry runs",
+}
+
+# Allowed once and removed; a hand-edited command that still holds one names the reason.
+REMOVED = {
+    "--convert-links": (
+        "no longer allowed: it rewrites links in the downloaded HTML files after the run "
+        "(useless for a package mirror) and runs wget's link conversion, which has an "
+        "unfixed memory bug (CVE-2026-58472)"
+    ),
 }
 
 _RATE_RE = re.compile(r"[1-9][0-9]{0,8}[km]?")
@@ -213,6 +221,8 @@ def check_option(name: str, value: str | None) -> str | None:
     """Error for one option, or None. ``value`` is None when the option has none."""
     if name in MANAGED:
         return f"{name} is {MANAGED[name]}; remove it from the command"
+    if name in REMOVED:
+        return f"{name} is {REMOVED[name]}; remove it from the command"
     opt = ALLOWED.get(name)
     if opt is None:
         return f"{name} is not allowed (see the operations handbook, section 4.6)"

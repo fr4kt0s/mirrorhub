@@ -32,6 +32,12 @@ by this number.
   are now followed through the inventory's other symlinks; the sender stops the
   sync inventory or export with "symlink escapes repository through other
   symlinks", the importer refuses the export, `check` and `adopt` (exit code 3).
+- wget: `--convert-links` is no longer allowed in a hand-edited wget command. It
+  rewrote the downloaded HTML files after the run (useless for a package mirror)
+  and runs wget's link conversion, which has an unfixed heap overflow
+  (CVE-2026-58472, open in Debian bookworm and trixie). A repository whose stored
+  command still contains it fails its next sync with that reason: open the
+  repository, remove the option from the command and save.
 
 ### Development
 
