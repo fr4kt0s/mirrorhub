@@ -369,11 +369,11 @@ def check_keyring(worker: str, path: str = "/gnupg/trustedkeys.gpg") -> tuple[st
 
 
 def check_export_tools(export_worker: str) -> tuple[str, str]:
-    """Check that zstd and gpg are installed in the export worker."""
-    missing = _missing_tools(export_worker, ("zstd", "gpg"), 1)
+    """Check zstd, gpg (export signing) and gpgv (upstream signatures) in the export worker."""
+    missing = _missing_tools(export_worker, ("zstd", "gpg", "gpgv"), 1)
     if missing:
         raise CheckError(f"missing in {export_worker}: {', '.join(sorted(missing))}")
-    return PASS, f"zstd, gpg present in {export_worker}"
+    return PASS, f"zstd, gpg, gpgv present in {export_worker}"
 
 
 def check_export_writable(export_worker: str, path: str) -> tuple[str, str]:

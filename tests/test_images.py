@@ -44,3 +44,11 @@ def test_images_install_pending_security_updates() -> None:
         assert f"FROM apt-base AS {stage}\n" in dockerfile, stage
     assert "apt-get upgrade -y" in (ROOT / "Dockerfile.importer").read_text()
     assert "apk upgrade --no-cache" in (ROOT / "caddy" / "Dockerfile").read_text()
+
+
+def test_export_worker_has_gpgv() -> None:
+    """The export job verifies upstream Release signatures with gpgv (mirrorhub.upstreamsig)."""
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    start = dockerfile.index(" AS worker-export\n")
+    block = dockerfile[start : dockerfile.find("\nFROM ", start)]
+    assert " gpgv " in block
