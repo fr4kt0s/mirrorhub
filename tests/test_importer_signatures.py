@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from mirrorhub.importer import cli, webdata
+from mirrorhub.importer.checks import SLUG_RE
 
 SIGNATURES = {
     "mode": "block",
@@ -46,4 +47,4 @@ def test_quarantine_in_the_inbox_is_listed_never_imported(tmp_path: Path) -> Non
     assert cli.quarantine_incidents(tmp_path) == []  # not complete without .done
     (incident / ".done").write_text("")
     assert cli.quarantine_incidents(tmp_path) == ["ubuntu/20261206T120000Z-job7"]
-    assert not cli.SLUG_RE.fullmatch("_quarantine")  # never taken for a repository
+    assert not SLUG_RE.fullmatch("_quarantine")  # never taken for a repository
