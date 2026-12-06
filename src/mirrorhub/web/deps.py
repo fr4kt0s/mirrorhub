@@ -67,6 +67,7 @@ def _human_bytes(value: int | None) -> str:
 
 templates.env.filters["bytes"] = _human_bytes
 
+
 @dataclass(frozen=True)
 class NavGroup:
     """A collapsible group of the sidebar: key (remembered per browser), label, pages."""
