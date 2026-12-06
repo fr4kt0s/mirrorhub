@@ -217,6 +217,10 @@ Always back up first (step 1); it is required before migrations that rebuild tab
 
 4. Rebuild the importer: `make importer`
 
+Release-specific steps:
+
+- **Update to migrations `0013`/`0014` (upstream signature check, quarantine):** before step 3, create the quarantine directory (`HOST_QUARANTINE_DIR`, default `HOST_EXPORT_DIR/_quarantine`; command in 4.12), otherwise `docker compose up` fails. After step 3 the smoke test must report 9/9 and the database revision `0014`. Every repository then runs with *Upstream signature check* `warn` and empty *Allowed signing keys*: import the vendors' keys, check one sync and export per repository, enter the fingerprints and switch to `block` (4.11, checklists L1–L9 and Q1–Q6). New: a file whose SHA-256 or size differs from its index now always blocks and goes to the quarantine, also in index check mode `warn`. Way back if a repository gets stuck: 4.11, *Going back*.
+
 ### 2.2 Receiver
 
 Replace `mirrorhub-importer.pyz` and `.sha256`, run `sha256sum -c`, compare `--version` with the sender's footer. The state files are kept; on the next import or `check`, the new importer creates the inventory copy under `<state_dir>/inventories/`.
@@ -1072,6 +1076,17 @@ Key rotation (a vendor announces a new key, or a job fails with `unverified: …
 Clients on the receiver side verify the mirror with the same keys: point their APT sources at the vendor's keyring with `signed-by=` (for example `/usr/share/keyrings/debian-archive-keyring.gpg`) instead of trusting every key on the system.
 
 The rollback state is `<state>/signatures/<slug>.json` (newest accepted `Date` per Release path, written after a run nothing blocked). A rollback after a deliberate switch to a mirror that lags behind: *Accept the older state* on the page of the failed job (audit `repo.signature_state_reset`), then sync or export again.
+
+**Going back** (per repository, *Export* section of the form or YAML; takes effect with the next job, no restart, no downgrade):
+
+| Goal | Setting | What is lost |
+| --- | --- | --- |
+| Behaviour before the signature check | *Upstream signature check* `off` | gpgv, rollback and age checks; Release files are read unverified, as before `0013` |
+| Record setup findings without blocking | `warn` | nothing; only `signature`, `rollback` and `changed` still block |
+| Any key in the keyring may sign | *Allowed signing keys* empty | the per-repository key restriction (every job notes it) |
+| A file with a wrong SHA-256 or size no longer blocks | *Index check* `off` | every index check of this repository, and with it the quarantine |
+
+There is no setting that exports a file with a wrong digest: that is the case a manipulated package would take across the diode. Switch back as soon as the cause is found. A database downgrade (`alembic downgrade 0012`) is not needed for any of this; the settings are audited like every repository change.
 
 When a job fails with `integrity check failed`: do not work around it. Compare the Release file with another mirror and the vendor's checksums, check the key's fingerprint, read the vendor's announcements (key rotation), switch the upstream mirror if needed and sync again. A key rotation shows as `unverified` (new key not in the keyring) or `signature` (old key revoked): import the new key after checking its fingerprint.
 
