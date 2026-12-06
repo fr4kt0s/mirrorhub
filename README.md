@@ -231,7 +231,7 @@ Run all commands on the Docker host in the project directory.
 
 7. Open MIRRORHUB_PUBLIC_ORIGIN in a browser and log in (see Initial login).
 
-8. Import the archive keys on the Keys page, then create the first repository.
+8. Import the archive keys on the *GPG keys* page (*Mirrors → GPG keys*), then create the first repository.
 
 9. Run the smoke test (see Testing):
 
@@ -295,6 +295,22 @@ generated password from the first web startup log.
 The bootstrap environment variable does not reset an existing account.
 
 Protect logs containing generated bootstrap credentials.
+
+## Navigation
+
+The sidebar groups the pages; the addresses stay the same (`/jobs`, `/exports`, …):
+
+| Group | Pages |
+|---|---|
+| — | Dashboard |
+| Mirrors | Repositories, Presets, GPG keys |
+| Operations | Jobs, Exports, Schedules, Quarantine, Storage |
+| Administration | Notifications, Settings, Config, Audit log |
+
+Each group can be collapsed; the browser remembers which groups are open, and the
+group of the current page is always open. A collapsed group shows when something in
+it needs attention (for example open quarantine incidents). Below 860 px a *Menu*
+button opens the groups, the theme switch and the logout as a list.
 
 ## TLS trust
 
@@ -421,7 +437,7 @@ page brings them back.
 
 For APT, configure suites, components and architectures explicitly.
 
-Import the relevant archive verification keys through the Keys page.
+Import the relevant archive verification keys on the *GPG keys* page (*Mirrors → GPG keys*).
 
 Keep signature checking enabled unless a documented exception is necessary.
 Disabling it requires explicit confirmation and produces an audit entry.
@@ -699,7 +715,7 @@ give (docs/export-contract.md, "Repository index check"). The repository setting
 On the receiver, `check --index` runs the same check (docs/importer.md).
 
 Before the index check, MirrorHub verifies every APT `InRelease` / `Release.gpg`
-in the tree with gpgv against the keyring (*Settings → Keys*), whatever tool
+in the tree with gpgv against the keyring (*Mirrors → GPG keys*), whatever tool
 fetched it, and reads the indices only from the signed text. A bad signature, a
 Release older than one already accepted (rollback) or a Release replaced after
 the check always stops the sync or export. Missing keys, unsigned or expired

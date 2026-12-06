@@ -108,7 +108,7 @@ Open `https://<host>:<port>` (exactly `MIRRORHUB_PUBLIC_ORIGIN`) and log in as
 
 ### 1.5 Keys and repository
 
-1. **Keys**: upload the archive key of the upstream (e.g. the Ubuntu or Debian
+1. **GPG keys** (*Mirrors → GPG keys*): upload the archive key of the upstream (e.g. the Ubuntu or Debian
    archive keyring), or import a keyring package.
 2. **Presets** → *Clone into new repository* (Ubuntu, Debian, Arch, …), or
    **Repositories** → *New repository*. Set suites, components and architectures.

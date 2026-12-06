@@ -85,6 +85,10 @@ test, migration revision, build commit, proxy trust). Both must be green.
   `X-CSRF-Token` header that `base.html` sets for htmx). Log security-relevant
   actions to the audit log (`services/audit.py`); the audit table is append-only.
 - Keep the dark and light themes and the phone layout (below 860 px) working.
+- Navigation: a new page gets an entry in one group of `NAV_GROUPS` in
+  `web/deps.py` (or `NAV_TOP` for top level); its URL does not depend on the group.
+  A note for an entry that needs attention goes into `nav_hints()` (keep it cheap,
+  it runs on every full page). Update the README table "Navigation" and handbook A14.
 
 ## Database and migrations
 

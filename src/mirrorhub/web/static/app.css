@@ -139,6 +139,31 @@ body.with-sidebar { display: grid; grid-template-columns: var(--sidebar) minmax(
   background: var(--accent-soft); color: var(--ink);
   box-shadow: inset 3px 0 0 var(--accent);
 }
+/* Collapsible groups (<details>): the group of the current page is always open,
+   others remember their state per browser (app.js rememberDetails). */
+.nav-group { display: flex; flex-direction: column; gap: 2px; margin-top: 0.4rem; }
+.nav-group summary {
+  display: flex; align-items: center; gap: 0.45rem;
+  padding: 0.4rem 0.6rem; border-radius: var(--radius-s); cursor: pointer;
+  color: var(--ink); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; list-style: none; user-select: none;
+}
+.nav-group summary::-webkit-details-marker { display: none; }
+.nav-group summary::before {
+  content: ""; flex: none; width: 0.4rem; height: 0.4rem;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform 0.15s; margin-right: 0.1rem;
+}
+.nav-group[open] summary::before { transform: rotate(45deg); }
+.nav-group summary:hover { background: var(--surface-2); }
+.sidebar .nav-group > a { margin-left: 0.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.nav-hint, .nav-badge {
+  font-size: 0.75rem; font-weight: 600; letter-spacing: 0; text-transform: none;
+  padding: 0 0.45rem; border-radius: 999px; background: var(--err-soft); color: var(--err);
+}
+.nav-hint { margin-left: auto; }
+.nav-group[open] .nav-hint { display: none; }
+.sidebar .menu-toggle { display: none; }
 .sidebar-foot {
   margin-top: auto; display: flex; flex-direction: column; gap: 0.35rem;
   padding-top: 0.85rem; border-top: 1px solid var(--line);
@@ -317,15 +342,16 @@ ul.counters li { justify-content: space-between; max-width: 220px; }
     padding: 0.65rem 1rem; border-right: 0; border-bottom: 1px solid var(--line);
   }
   .brand { padding: 0; }
-  .sidebar nav {
-    order: 3; flex: 1 0 100%; flex-direction: row; gap: 0.25rem;
-    overflow-x: auto; scrollbar-width: none; margin: 0 -0.25rem;
-  }
-  .sidebar nav::-webkit-scrollbar { display: none; }
-  .sidebar nav a { white-space: nowrap; }
-  .sidebar nav a.active { box-shadow: inset 0 -2px 0 var(--accent); }
-  .sidebar-foot { margin: 0 0 0 auto; flex-direction: row; align-items: center; border: 0; padding: 0; }
-  .user { display: none; }
+  /* The groups open as a list below the bar; the Menu button (app.js) shows and
+     hides it. Without script the list simply stays visible. */
+  .sidebar nav { order: 3; flex: 1 0 100%; padding-bottom: 0.35rem; }
+  .sidebar.js-menu:not(.menu-open) nav,
+  .sidebar.js-menu:not(.menu-open) .sidebar-foot { display: none; }
+  .sidebar .menu-toggle { display: inline-flex; order: 1; margin-left: auto; min-height: 44px; padding-block: 0; }
+  .sidebar .menu-toggle[hidden] { display: none; }
+  .sidebar.menu-open { max-height: 100vh; max-height: 100dvh; overflow-y: auto; }
+  .sidebar nav a, .nav-group summary { min-height: 44px; display: flex; align-items: center; }
+  .sidebar-foot { order: 4; flex: 1 0 100%; margin: 0; flex-direction: row; align-items: center; justify-content: space-between; padding: 0.5rem 0 0.25rem; }
   .container { padding: 1.25rem 1rem 0.5rem; }
   .table { display: block; overflow-x: auto; }
   .table .detail { min-width: 14rem; }

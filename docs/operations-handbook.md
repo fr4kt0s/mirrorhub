@@ -72,7 +72,7 @@ Run all commands in the project directory on the Docker host.
 
 6. Export the CA certificate and install it on the clients: `make root-cert`
 7. Open `MIRRORHUB_PUBLIC_ORIGIN` in the browser and log in.
-8. On the *Keys* page, import the archive keys, then create the first repository.
+8. On the *GPG keys* page (*Mirrors → GPG keys*), import the archive keys, then create the first repository.
 9. Smoke test (9/9 expected):
 
    ```sh
@@ -317,12 +317,13 @@ The practical tests 3.1–3.4 and 3.6–3.8 are referenced here, not repeated. T
 - [ ] **A11** (P2) Without login: every page redirects to the login page; `/config/export.yaml` returns no content.
 - [ ] **A12** (P2) POST without CSRF token (e.g. `curl -X POST …/jobs/cleanup` with a valid session cookie but no token) → rejected, nothing changed.
 - [ ] **A13** (P2) Audit log shows the real client IP, not the proxy address from 172.31.254.x.
-- [ ] **A14** (P2) Browser console on every page (Dashboard, Repositories, Jobs, Exports, Schedules, Keys, Notifications, Settings, Storage, Config, Audit) → no CSP violations, all buttons work; the theme button (sidebar, bottom) switches auto → light → dark, the choice survives a reload, and "auto" follows the operating system.
+- [ ] **A14** (P2) Browser console on every page (Dashboard, Repositories, Presets, GPG keys, Jobs, Exports, Schedules, Quarantine, Storage, Notifications, Settings, Config, Audit log) → no CSP violations, all buttons work; the theme button (sidebar, bottom) switches auto → light → dark, the choice survives a reload, and "auto" follows the operating system.
 - [ ] **A15** (P2) Phone width (browser developer tools, about 390 px, or a phone): no page scrolls sideways (wget form with *Architectures to keep* set, Dashboard); on the Dashboard *Next schedules* and *Recent failures* show one labelled block per entry. On a wide screen the content uses up to 1600 px; *Next schedules* is a full-width table above *Recent failures*.
 - [ ] **A15** (P2) `docker compose restart` → all `healthy` again, repositories, jobs and settings unchanged.
 - [ ] **A16** (P2) Restart the worker during a sync (`docker compose restart worker`) → the job does not stay `running` forever (detected after `MIRRORHUB_HEARTBEAT_STALE_S` at the latest); a new sync runs cleanly, the log has a new `# run` header.
 - [ ] **A17** (P3) Reboot the Docker host → the stack starts by itself (`restart: unless-stopped`), A1 holds.
 - [ ] **A18** (P3) `docker compose logs --since 1h | grep -i -E "traceback|exception"` after a normal day of operation → empty.
+- [ ] **A19** (P2) Sidebar groups *Mirrors*, *Operations*, *Administration*: collapse one, reload → stays collapsed; open a page of a collapsed group (e.g. via the dashboard) → that group is open; with an open quarantine incident a collapsed *Operations* shows "N open". At phone width the *Menu* button opens and closes the list (also with Esc), theme and logout are inside it.
 
 #### B. Keys
 
@@ -836,7 +837,7 @@ Example, Docker's Ubuntu repository as a plain tree (amd64 only, stable channel 
 | Architectures to keep | `amd64` |
 | Exclude regex | `/(test\|edge\|nightly)/` |
 
-For APT repositories, debmirror is usually the better choice (signature check, only packages listed in the indexes, old packages removed, no `index.html` files from directory listings): use the preset **Docker CE (Ubuntu)** (debmirror, `download.docker.com`, `/linux/ubuntu`, suite `noble`, component `stable`, `amd64`, diff mode `none`). Before the first sync import `https://download.docker.com/linux/ubuntu/gpg` on the *Keys* page, adjust the suites, and start the first sync as a dry run.
+For APT repositories, debmirror is usually the better choice (signature check, only packages listed in the indexes, old packages removed, no `index.html` files from directory listings): use the preset **Docker CE (Ubuntu)** (debmirror, `download.docker.com`, `/linux/ubuntu`, suite `noble`, component `stable`, `amd64`, diff mode `none`). Before the first sync import `https://download.docker.com/linux/ubuntu/gpg` on the *GPG keys* page, adjust the suites, and start the first sync as a dry run.
 
 **File list** downloads only the listed files, one per line, into `/data/<slug>/`:
 
@@ -1024,7 +1025,7 @@ Both set the mode back to "password or security key".
 
 ### 4.11 Upstream signature check (sender, from migration `0013`)
 
-After every sync and before every export, MirrorHub checks each APT `InRelease` (or `Release` with `Release.gpg`) in the repository tree with `gpgv` against the keyring of *Settings → Keys* (`/gnupg/trustedkeys.gpg`, the one debmirror uses), whatever tool fetched the tree. The index check then reads the Release files only from the signed text, so the chain signature → `Release` → `Packages`/`Sources` → package files is closed: a package or index changed after the upstream signed the Release is found (size after the sync, SHA-256 at the latest during the export). Arch repositories and trees without Release files are not affected.
+After every sync and before every export, MirrorHub checks each APT `InRelease` (or `Release` with `Release.gpg`) in the repository tree with `gpgv` against the keyring of *Mirrors → GPG keys* (`/gnupg/trustedkeys.gpg`, the one debmirror uses), whatever tool fetched the tree. The index check then reads the Release files only from the signed text, so the chain signature → `Release` → `Packages`/`Sources` → package files is closed: a package or index changed after the upstream signed the Release is found (size after the sync, SHA-256 at the latest during the export). Arch repositories and trees without Release files are not affected.
 
 Findings and what blocks:
 
@@ -1044,7 +1045,7 @@ Setting per repository (*Export* section of the form): **block** (new repositori
 
 Introducing it on an existing installation:
 
-1. After the upgrade every repository is on `warn`. Import the signing key of every APT upstream (*Settings → Keys*; Debian: package `debian-archive-keyring`, Ubuntu: `ubuntu-keyring`, Docker: `https://download.docker.com/linux/ubuntu/gpg`) and compare its fingerprint with the vendor's published one.
+1. After the upgrade every repository is on `warn`. Import the signing key of every APT upstream (*Mirrors → GPG keys*; Debian: package `debian-archive-keyring`, Ubuntu: `ubuntu-keyring`, Docker: `https://download.docker.com/linux/ubuntu/gpg`) and compare its fingerprint with the vendor's published one.
 2. Sync and export each repository once. Read the job log (`signature check:`, `unverified: …`) and `index_check.signatures` in `manifest.json`:
 
    ```sh
@@ -1069,7 +1070,7 @@ Debian's security archive (`bookworm-security`) is signed by its own key (`05AB 
 Key rotation (a vendor announces a new key, or a job fails with `unverified: … key not in the keyring` or `signature: … not allowed`):
 
 1. Check the new fingerprint against the vendor's announcement and keyring package, from a second source.
-2. Import the key (*Settings → Keys*) and add its fingerprint to *Allowed signing keys* of every affected repository; keep the old one while the upstream still uses it.
+2. Import the key (*Mirrors → GPG keys*) and add its fingerprint to *Allowed signing keys* of every affected repository; keep the old one while the upstream still uses it.
 3. Sync again; `index_check.signatures` shows which key signed each Release.
 4. Remove the old fingerprint once no Release is signed with it any more.
 

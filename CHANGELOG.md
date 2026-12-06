@@ -79,6 +79,18 @@ by this number.
   command still contains it fails its next sync with that reason: open the
   repository, remove the option from the command and save.
 
+### Changed
+
+- Web: the sidebar groups the pages into *Mirrors* (Repositories, Presets, GPG
+  keys), *Operations* (Jobs, Exports, Schedules, Quarantine, Storage) and
+  *Administration* (Notifications, Settings, Config, Audit log). Groups collapse;
+  the browser remembers them, the group of the current page is always open, and a
+  collapsed group shows open quarantine incidents. Addresses are unchanged.
+- Web: below 860 px a *Menu* button opens the navigation as a list (with theme
+  and logout) instead of the sideways-scrolling bar.
+- Web: the page *Keys* is called *GPG keys* in the navigation (it already was on
+  the page itself).
+
 ### Upgrading
 
 - Create the quarantine directory (`HOST_QUARANTINE_DIR`, default

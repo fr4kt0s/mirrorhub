@@ -195,9 +195,35 @@
     });
   }
 
+  // Small screens: the Menu button shows and hides the navigation groups. The
+  // button stays hidden without script, so the list is then always visible.
+  function setupMenu() {
+    var button = document.getElementById("menu-toggle");
+    var sidebar = button && button.closest(".sidebar");
+    if (!sidebar || sidebar.classList.contains("js-menu")) {
+      return;
+    }
+    sidebar.classList.add("js-menu");
+    button.hidden = false;
+    function setOpen(open) {
+      sidebar.classList.toggle("menu-open", open);
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    button.addEventListener("click", function () {
+      setOpen(!sidebar.classList.contains("menu-open"));
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && sidebar.classList.contains("menu-open")) {
+        setOpen(false);
+        button.focus();
+      }
+    });
+  }
+
   function initialize() {
     localizeTimes(document);
     rememberDetails(document);
+    setupMenu();
     startStream();
   }
 
