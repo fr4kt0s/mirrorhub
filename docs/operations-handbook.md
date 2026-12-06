@@ -64,7 +64,7 @@ Run all commands in the project directory on the Docker host.
    docker compose ps          # all healthy, init-volumes "exited (0)"
    ```
 
-5. Check the database revision (must match the newest file in `migrations/versions`, currently `0013`):
+5. Check the database revision (must match the newest file in `migrations/versions`, currently `0014`):
 
    ```sh
    docker compose exec web python -c "import sqlite3; print(sqlite3.connect('/var/lib/mirrorhub/db/mirrorhub.sqlite3').execute('select version_num from alembic_version').fetchone()[0])"
@@ -300,7 +300,7 @@ The practical tests 3.1–3.4 and 3.6–3.8 are referenced here, not repeated. T
 #### A. Sender: deployment, login, security
 
 - [ ] **A1** (P1) `docker compose ps` → all services `healthy`, `init-volumes` `exited (0)`.
-- [ ] **A2** (P1) Database revision (1.1 step 5) → `0013`.
+- [ ] **A2** (P1) Database revision (1.1 step 5) → `0014`.
 - [ ] **A3** (P1) Smoke test → 9/9.
 - [ ] **A4** (P1) Commit in the footer and in `web`, `worker` and `worker-export` equals `git rev-parse --short=12 HEAD`:
   `for s in web worker worker-export; do docker compose exec $s python -c "from mirrorhub import buildinfo; print('$s', buildinfo.describe())"; done`
@@ -552,6 +552,8 @@ Repair export (#43)
 - [ ] **L5** (P2) [test system] Rollback: `<state>/signatures/<slug>.json` edited to a later date → export `failed` with `rollback: …`; *Accept the older state* on the job page → audit `repo.signature_state_reset`, next export `succeeded`.
 - [ ] **L6** (P2) `max_release_age_days` 2 on a repository whose Release files change several times a day → no finding; on a frozen suite → `stale` (`warn`: in the summary).
 - [ ] **L7** (P3) wget APT mirror with an index file the signed Release does not list (e.g. a filter keeps an old `binary-<arch>/Packages`) → `unlisted` finding.
+- [ ] **L8** (P1) After the upgrade (revision `0014`): every repository has empty *Allowed signing keys*, job log notes "no allowed signing keys set"; per APT repository enter the fingerprints reported in L2 → note gone, export `succeeded`, audit `repo.signing_keys` (4.11).
+- [ ] **L9** (P2) [test system] Repository whose *Allowed signing keys* hold only another key of the keyring → sync and export `failed` with `integrity check failed; … signature: … not allowed`, also in `warn`; no *Export anyway*.
 - [ ] **Q1** (P1) After the upgrade: quarantine directory created (4.12), smoke test 9/9 (*quarantine writable*), page *Quarantine* empty.
 - [ ] **Q2** (P1) [test system] One package file overwritten with the same size on the sender (`docker compose exec worker sh -c 'printf X | dd of=/data/<slug>/<pool path> bs=1 seek=100 conv=notrunc'`), sync → job requeued with `integrity check failed; … sha256: …`, file gone from `/data`, incident on the *Quarantine* page with the file and its SHA-256; next attempt downloads it again and succeeds.
 - [ ] **Q3** (P2) [test system] Same, but the file is overwritten again after each download (or a test upstream serving a wrong file) → sync `failed` with "the upstream serves 1 file(s) again"; incident lists attempts 1 and 2.
@@ -1045,11 +1047,29 @@ Introducing it on an existing installation:
    python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["index_check"].get("signatures",{}); print(json.dumps(s.get("counts")), s.get("newest_date")); [print(p, r["status"], r["fingerprints"] or r["reason"]) for p,r in s.get("releases",{}).items()]' manifest.json
    ```
 
-3. When every Release is `ok`, set the repository to **block**.
+3. Set *Allowed signing keys* (see below) to the fingerprints the job reported, after comparing them with the vendor's published ones.
+4. When every Release is `ok`, set the repository to **block**.
 
 Package files in `pool/` that no index references are reported as a hint (job log `unreferenced: …`, `manifest.json` `index_check.unreferenced`), never blocking: APT does not install them, but anyone fetching them by path gets an unchecked file. On a debmirror/ftpsync mirror there should be none; on wget mirrors with filters they are expected. Remove them from the upstream filter or check where they come from.
 
-The note "no signing keys chosen for this repository, any key in the keyring is accepted" is expected for now: every key in the keyring may sign every repository (allowed keys per repository follow later).
+**Allowed signing keys** (from migration `0014`, *Export* section of the form, YAML `signing_keys`): the primary key fingerprints that may sign this repository's Release files, like APT's `signed-by`. Tick keys of the keyring or enter full 40-digit fingerprints (spaces allowed, short key IDs are refused). A Release counts when at least one valid signature comes from a listed key (as in APT); a Release signed only by other keys of the keyring is a `signature` finding and always blocks. Without the list, a key imported for one vendor (a small third-party repository, say) could sign a forged Debian or Ubuntu Release. With an empty list (all repositories after the upgrade) any key in the keyring is accepted and every job notes "no allowed signing keys set for this repository". Changes are audited (`repo.signing_keys`). The presets carry the vendors' current keys:
+
+| Preset | Allowed keys |
+| --- | --- |
+| Debian 12 (bookworm) | bookworm archive key `B8B8 0B5B 623E AB6A D877 5C45 B7C5 D7D6 3509 47F8`, bookworm release key `4D64 FEC1 19C2 0290 67D6 E791 F8D2 585B 8783 D481`, trixie archive key `04B5 4C3C DCA7 9751 B16B C6B5 2256 29DF 75B1 88BD` (the archive signs with the key of the newest release) |
+| Ubuntu 24.04 LTS (noble) | Ubuntu Archive Automatic Signing Key (2018) `F6EC B376 2474 EDA9 D21B 7022 8719 20D1 991B C93C` |
+| Docker CE (Ubuntu) | `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88` |
+
+Debian's security archive (`bookworm-security`) is signed by its own key (`05AB 9034 0C0C 5E79 7F44 A8C8 254C F3B5 AEC0 A8F0` for bookworm, `5E04 A1E3 223A 19A2 0706 E20F 9904 613D 4CCE 68C6` for trixie): add it to repositories that contain security suites. Compare every fingerprint with the vendor's page (Debian: `ftp-master.debian.org/keys.html` and the `debian-archive-keyring` package) before relying on it; the table describes the presets, not a guarantee.
+
+Key rotation (a vendor announces a new key, or a job fails with `unverified: … key not in the keyring` or `signature: … not allowed`):
+
+1. Check the new fingerprint against the vendor's announcement and keyring package, from a second source.
+2. Import the key (*Settings → Keys*) and add its fingerprint to *Allowed signing keys* of every affected repository; keep the old one while the upstream still uses it.
+3. Sync again; `index_check.signatures` shows which key signed each Release.
+4. Remove the old fingerprint once no Release is signed with it any more.
+
+Clients on the receiver side verify the mirror with the same keys: point their APT sources at the vendor's keyring with `signed-by=` (for example `/usr/share/keyrings/debian-archive-keyring.gpg`) instead of trusting every key on the system.
 
 The rollback state is `<state>/signatures/<slug>.json` (newest accepted `Date` per Release path, written after a run nothing blocked). A rollback after a deliberate switch to a mirror that lags behind: *Accept the older state* on the page of the failed job (audit `repo.signature_state_reset`), then sync or export again.
 
@@ -1138,6 +1158,7 @@ Compare with the fixed versions in the Debian security tracker (bookworm has bee
 | wget file-list sync fails | job log: the last `$ wget …` line names the file; fix or remove the URL, sync again (4.6) | no |
 | Job failed: "integrity check failed; … signature: …" | compare the Release with another mirror and the vendor's checksums, check the key; switch the upstream mirror, sync again; never *Export anyway* (4.11) | no |
 | Job failed: "… unverified: … key not in the keyring" | import the repository's (new) key after checking its fingerprint, sync again (4.11) | no |
+| Job failed: "… signature: … this key is not allowed" | only keys of the keyring that are not in *Allowed signing keys* signed the Release: forged Release or a key rotation; check the fingerprint against the vendor before adding it (4.11) | no |
 | Job failed: "… rollback: …" after switching the upstream mirror | *Accept the older state* on the job page, sync or export again (4.11) | no |
 | Sync requeued: "integrity check failed; … sha256: …", dashboard shows an open quarantine incident | nothing to do for the mirror (the file was moved out and is downloaded again); investigate the incident (4.12) | no |
 | Sync failed: "the upstream serves N file(s) again …" | switch the upstream mirror, sync again; investigate the incident (4.12) | no |

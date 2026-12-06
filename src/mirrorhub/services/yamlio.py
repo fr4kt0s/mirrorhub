@@ -53,6 +53,7 @@ REPO_FIELDS: tuple[str, ...] = (
     "index_check",
     "signature_check",
     "max_release_age_days",
+    "signing_keys",
 )
 SCHEDULE_FIELDS: tuple[str, ...] = (
     "repo_slug",
@@ -99,6 +100,7 @@ def _defaults() -> dict[str, Any]:
         # files written before the setting: like the migration of existing repositories
         "signature_check": "warn",
         "max_release_age_days": 0,
+        "signing_keys": [],
     }
 
 
@@ -216,6 +218,10 @@ def build_plan(
             "wget_custom_args",
         ):
             data[list_field] = _as_list(data[list_field])
+        # fingerprints may be written with spaces, as gpg prints them
+        data["signing_keys"] = [
+            "".join(str(key).split()).upper() for key in _as_list(data["signing_keys"])
+        ]
         for text_field in ("include_regex", "exclude_regex"):
             value = data[text_field]
             data[text_field] = "" if value is None else str(value)

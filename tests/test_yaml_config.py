@@ -322,3 +322,19 @@ def test_import_refuses_a_bad_release_age(admin: TestClient, csrf_token: str) ->
     response = _post(admin, csrf_token, {"yaml_text": text, "apply": "1"})
     assert "maximum Release age: 0 to 3650 days" in response.text
     assert _repos() == []
+
+
+def test_import_signing_keys_with_spaces(admin: TestClient, csrf_token: str) -> None:
+    text = (
+        MINIMAL_YAML + '    signing_keys: ["f6ec b376 2474 eda9 d21b 7022 8719 20d1 991b c93c"]\n'
+    )
+    applied = _post(admin, csrf_token, {"yaml_text": text, "apply": "1"})
+    assert applied.status_code == 200
+    assert _repos()[0].signing_keys == ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+
+
+def test_import_refuses_a_short_key_id(admin: TestClient, csrf_token: str) -> None:
+    text = MINIMAL_YAML + "    signing_keys: [871920D1991BC93C]\n"
+    response = _post(admin, csrf_token, {"yaml_text": text, "apply": "1"})
+    assert "not a 40-digit fingerprint" in response.text
+    assert _repos() == []

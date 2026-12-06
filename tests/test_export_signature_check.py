@@ -118,6 +118,22 @@ def test_unknown_key_blocks_in_block_and_is_recorded_in_warn(
     assert result["kinds"] == {"unverified": 1}
 
 
+def test_allowed_signing_keys_restrict_the_keyring(configured: Settings, signer: Signer) -> None:
+    """A valid signature by a keyring key that is not allowed is an integrity failure."""
+    repo = _repository(configured, signer, signature_check="warn", signing_keys=[signer.other])
+    signer.export(configured.gnupg_dir / "trustedkeys.gpg", "good@example.org", "other@example.org")
+    with pytest.raises(engine.IndexCheckFailed) as excinfo:
+        engine.execute(_job(repo, index_check="warn"), repo, configured, _pulse)
+    assert excinfo.value.integrity
+    assert "not allowed" in str(excinfo.value)
+    assert _published(configured, repo) == []
+
+    allowed = Repository(**{**repo.model_dump(), "signing_keys": [signer.good]})
+    export_id = engine.execute(_job(allowed), allowed, configured, _pulse)
+    release = _manifest(configured, allowed, export_id)["index_check"]["signatures"]
+    assert release["releases"]["dists/noble/InRelease"]["status"] == "ok"
+
+
 def test_bad_signature_blocks_even_in_warn(configured: Settings, signer: Signer) -> None:
     repo = _repository(configured, signer, signature_check="warn")
     path = configured.data_dir / repo.slug / "dists/noble/InRelease"

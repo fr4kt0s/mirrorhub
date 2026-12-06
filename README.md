@@ -706,8 +706,10 @@ the check always stops the sync or export. Missing keys, unsigned or expired
 Release files, Release files older than *Maximum Release age* and index files
 the signed Release does not list stop it in mode `block` and are recorded in
 `warn`. Setting *Upstream signature check* per repository (`block` for new
-repositories, `warn` after the upgrade to `0013`). Introduction and findings:
-operations handbook, section 4.11.
+repositories, `warn` after the upgrade to `0013`). *Allowed signing keys* per
+repository (migration `0014`, like APT's `signed-by`) limit which keys of the
+keyring may sign it; a Release signed only by other keys always blocks. Introduction
+and findings: operations handbook, section 4.11.
 
 A file whose size or SHA-256 differs from its index (in every index check mode
 but `off`), or a Release file with a bad signature, is never exported: after a

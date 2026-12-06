@@ -34,6 +34,13 @@ by this number.
   (existing repositories start with `warn`). *Accept the older state* on a job
   page resets the rollback state. `manifest.json` records the result in
   `index_check.signatures`. Operations handbook 4.11.
+- Allowed signing keys per repository (**migration `0014`**, form field and YAML
+  `signing_keys`): like APT's `signed-by`, only the listed primary key
+  fingerprints may sign a repository's Release files; a Release signed only by
+  other keys of the keyring is a `signature` finding and always blocks. Empty
+  (all repositories after the upgrade) accepts any key and notes it in every job.
+  Changes are audited (`repo.signing_keys`). The Debian, Ubuntu and Docker presets
+  carry the vendors' current keys. Operations handbook 4.11 (key rotation).
 - Quarantine: a file whose size or SHA-256 differs from its index, or a Release
   file with a bad signature or replaced after the check, now always blocks
   (also in index check mode `warn`; *Export anyway* does not clear it). After a

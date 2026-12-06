@@ -477,6 +477,7 @@ def _signatures(
         inventory,
         root,
         _keyring(settings, repo),
+        allowed=list(repo.signing_keys or []),
         max_age_days=max(repo.max_release_age_days or 0, 0),
         progress=lambda name: pulse(None, f"Verifying {name}"),
     )
@@ -500,8 +501,8 @@ def _save_signature_state(
 def _note_any_key(note: Note | None, outcome: signatures.Outcome | None) -> None:
     if note is not None and outcome is not None and outcome.any_key and outcome.results:
         note(
-            "signature check: no signing keys chosen for this repository, "
-            "any key in the keyring is accepted"
+            "signature check: no allowed signing keys set for this repository, "
+            "any key in the keyring is accepted (repository form, Allowed signing keys)"
         )
 
 
