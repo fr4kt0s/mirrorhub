@@ -153,7 +153,7 @@ def test_rollback_blocks_and_can_be_accepted(
     assert "# export refused: upstream signature check (integrity)" in log_text
 
     page = admin.get(f"/jobs/{job_id}").text
-    assert "Export anyway" not in page
+    assert "Export anyway (" not in page  # the button; the explanation names it
     assert "Accept the older state" in page
     response = admin.post(
         f"/repos/{repo.id}/signature-state/reset?job={job_id}",
