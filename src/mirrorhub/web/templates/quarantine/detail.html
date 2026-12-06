@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Quarantine {{ info.incident_id }}{% endblock %}
+{% block content %}
+<h1>Quarantine incident {{ info.incident_id }}</h1>
+<p><a href="/quarantine">All incidents</a> · repository <a href="/repos">{{ info.slug }}</a>
+  {% if info.job_id %} · job <a href="/jobs/{{ info.job_id }}">{{ info.job_id }}</a>{% endif %}</p>
+{% if errors %}
+<ul class="alert alert-error">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+{% endif %}
+
+<section class="card">
+  <h2>Files</h2>
+  <p class="muted">Each file was removed from the mirror. <em>stored</em>: kept in <code>files.tar</code> as
+    <code>attempt&lt;n&gt;/&lt;path&gt;</code>; otherwise only this report (quarantine limit). A path listed for two
+    attempts was served the same way again after a new download.</p>
+  <table class="table stack">
+    <thead><tr><th>Path</th><th>Attempt</th><th>Finding</th><th>Size</th><th>SHA-256 found</th><th>Stored</th></tr></thead>
+    <tbody>
+    {% for entry in info.files %}
+      <tr>
+        <td data-label="Path"><code>{{ entry.path }}</code></td>
+        <td data-label="Attempt">{{ entry.attempt }}</td>
+        <td data-label="Finding">{{ entry.kind }} (from <code>{{ entry.source }}</code>){% if entry.detail %}: {{ entry.detail }}{% endif %}</td>
+        <td data-label="Size">{{ entry.size | bytes }}</td>
+        <td data-label="SHA-256 found"><code>{{ entry.sha256 }}</code></td>
+        <td data-label="Stored">{{ "yes" if entry.stored else "no" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="row-actions">
+    <a class="btn btn-secondary" href="/quarantine/{{ info.slug }}/{{ info.incident_id }}/download/report.json">Download report.json</a>
+    <a class="btn btn-secondary" href="/quarantine/{{ info.slug }}/{{ info.incident_id }}/download/report.json.sha256">report.json.sha256</a>
+    {% if info.archive_bytes %}<a class="btn btn-secondary" href="/quarantine/{{ info.slug }}/{{ info.incident_id }}/download/files.tar">Download files.tar ({{ info.archive_bytes | bytes }})</a>{% endif %}
+  </p>
+  <p class="muted">Treat the files as hostile: unpack them only on an isolated system, never into a mirror.</p>
+</section>
+
+<section class="card">
+  <h2>Investigation</h2>
+  {% if info.open %}
+  <p>Compare each file with another mirror and with the vendor's published checksums, check the Release signature
+    and the key, and report a tampered file to the vendor. Then describe the result here.</p>
+  <form method="post" action="/quarantine/{{ info.slug }}/{{ info.incident_id }}/investigated">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Result <textarea name="note" rows="3" required></textarea></label>
+    <button class="btn" type="submit">Mark investigated</button>
+  </form>
+  {% else %}
+  <p>Investigated by {{ info.state.by }} at {{ info.state.at }}: {{ info.state.note }}</p>
+  {% endif %}
+</section>
+{% endblock %}

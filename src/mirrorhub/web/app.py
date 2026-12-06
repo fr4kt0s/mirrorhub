@@ -28,6 +28,7 @@ from mirrorhub.web.routes import jobs as job_routes
 from mirrorhub.web.routes import keys as key_routes
 from mirrorhub.web.routes import notifications as notification_routes
 from mirrorhub.web.routes import presets as preset_routes
+from mirrorhub.web.routes import quarantine as quarantine_routes
 from mirrorhub.web.routes import repos as repo_routes
 from mirrorhub.web.routes import schedules as schedule_routes
 from mirrorhub.web.routes import settings as settings_routes
@@ -142,6 +143,7 @@ def create_app() -> FastAPI:
         storage_routes,
         preset_routes,
         key_routes,
+        quarantine_routes,
         config_routes,
         notification_routes,
         settings_routes,

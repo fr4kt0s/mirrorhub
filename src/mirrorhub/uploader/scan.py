@@ -29,6 +29,9 @@ SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 EXPORT_ID_RE = re.compile(r"^\d{8}T\d{6}Z-(full|incr)$")
 DONE = ".done"
 EVENTS_DIRNAME = "_events"
+QUARANTINE_DIRNAME = "_quarantine"
+# Files of a quarantine incident that are uploaded, in this order (.done last).
+QUARANTINE_FILES = ("files.tar", "report.json", "report.json.sha256")
 EVENT_SUFFIXES = (".json", ".log")  # what the file channel writes (README)
 _NAME_RE = re.compile(r"^[A-Za-z0-9._+-][A-Za-z0-9._+@=-]*$")
 

@@ -53,6 +53,18 @@ class IndexCheck(StrEnum):
     OFF = "off"  # indices are not read
 
 
+class SignatureCheck(StrEnum):
+    """What happens when upstream Release signatures or dates are not in order.
+
+    Integrity findings (bad signature, rollback, Release changed after the check)
+    block in every mode but off (mirrorhub.export.signatures).
+    """
+
+    BLOCK = "block"  # unsigned, expired, stale or unlisted also block
+    WARN = "warn"  # those are recorded in the job summary and manifest.json
+    OFF = "off"  # no gpgv; Release files are read as they are
+
+
 class JobType(StrEnum):
     """What a job does."""
 
@@ -130,3 +142,6 @@ class NotifyEvent(StrEnum):
     RETRY_EXHAUSTED = "retry_exhausted"
     LOW_DISK = "low_disk"
     EXPORT_PUBLISHED = "export_published"
+    # a file failed the integrity check and was quarantined, or an incident was
+    # marked investigated (field state: open / investigated)
+    QUARANTINE = "quarantine"

@@ -17,6 +17,7 @@ from mirrorhub.enums import (
     IndexCheck,
     Method,
     RepoKind,
+    SignatureCheck,
     Tool,
 )
 from mirrorhub.models import Export, Job, Repository, default_retry_policy
@@ -51,8 +52,10 @@ TEXT_FIELDS = (
     "export_mode",
     "export_format",
     "index_check",
+    "signature_check",
 )
-INT_FIELDS = ("bwlimit_kbps", "export_split_mb")
+INT_FIELDS = ("bwlimit_kbps", "export_split_mb", "max_release_age_days")
+MAX_RELEASE_AGE_DAYS = 3650
 SIG_OFF_PHRASE = "I understand"
 
 DATA_FIELDS = (
@@ -63,7 +66,32 @@ DATA_FIELDS = (
     "extra_files",
     "retry_policy",
     "wget_custom_args",
+    "signing_keys",
 )
+MAX_SIGNING_KEYS = 20
+FINGERPRINT_RE = re.compile(r"[0-9A-F]{40}")
+
+
+def parse_signing_keys(raw: str) -> list[str]:
+    """Fingerprints from the form: one per line (or comma-separated), spaces removed."""
+    keys: list[str] = []
+    for chunk in raw.replace(",", "\n").splitlines():
+        value = "".join(chunk.split()).upper()
+        if value and value not in keys:
+            keys.append(value)
+    return keys
+
+
+def validate_signing_keys(keys: object) -> str | None:
+    """Return an error for a bad list of signing key fingerprints, else None."""
+    if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
+        return "allowed signing keys: a list of fingerprints"
+    if len(keys) > MAX_SIGNING_KEYS:
+        return f"allowed signing keys: at most {MAX_SIGNING_KEYS}"
+    bad = [key for key in keys if not FINGERPRINT_RE.fullmatch(key)]
+    if bad:
+        return f"allowed signing keys: not a 40-digit fingerprint: {bad[0][:60]}"
+    return None
 
 
 class FormError(ValueError):
@@ -128,6 +156,7 @@ def parse_form(form: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]
         data[name] = get(name)
     # forms and presets from before the setting: the default
     data["index_check"] = data["index_check"] or IndexCheck.BLOCK.value
+    data["signature_check"] = data["signature_check"] or SignatureCheck.BLOCK.value
     for name in LIST_FIELDS:
         raw[name] = get(name)
         data[name] = _split(get(name))
@@ -148,6 +177,11 @@ def parse_form(form: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]
             messages.append(f"{name.replace('_', ' ')}: must be a whole number")
             data[name] = 0
 
+    # checkboxes for keys in the keyring plus a free field for others
+    getlist = getattr(form, "getlist", None)
+    chosen = [str(item) for item in getlist("signing_key_choice")] if getlist else []
+    data["signing_keys"] = parse_signing_keys("\n".join([*chosen, get("signing_keys")]))
+    raw["signing_keys"] = "\n".join(data["signing_keys"])
     raw["extra_files"] = get("extra_files")
     wget_mode = get("wget_mode")
     if data.get("tool") == "wget" and wget_mode:
@@ -236,6 +270,7 @@ def form_values(data: dict[str, Any], raw: dict[str, str]) -> dict[str, str]:
         f"{item['url']} -> {item['path']}" for item in data.get("extra_files") or []
     )
     values["wget_mode"] = raw.get("wget_mode") or wget_mode_for(data.get("extra_files"))
+    values["signing_keys"] = "\n".join(data.get("signing_keys") or [])
     values["retry_exit_codes"] = ",".join(
         str(code) for code in (data.get("retry_policy") or {}).get("retryable_exit_codes", [])
     )
@@ -255,6 +290,7 @@ def preset_values(config: dict[str, Any]) -> dict[str, str]:
         f"{item['url']} -> {item['path']}" for item in config.get("extra_files") or []
     )
     values["wget_mode"] = wget_mode_for(config.get("extra_files"))
+    values["signing_keys"] = "\n".join(str(key) for key in config.get("signing_keys") or [])
     custom_args = list(config.get("wget_custom_args") or [])
     values["wget_custom"] = "on" if custom_args else ""
     values["wget_custom_args"] = shlex.join(custom_args)
@@ -358,6 +394,14 @@ def validate(data: dict[str, Any]) -> list[str]:
 
     if data.get("index_check", IndexCheck.BLOCK.value) not in IndexCheck:
         errors.append("index check: block, warn or off")
+    if data.get("signature_check", SignatureCheck.BLOCK.value) not in SignatureCheck:
+        errors.append("signature check: block, warn or off")
+    signing_error = validate_signing_keys(data.get("signing_keys", []))
+    if signing_error:
+        errors.append(signing_error)
+    max_age = data.get("max_release_age_days", 0)
+    if not isinstance(max_age, int) or not 0 <= max_age <= MAX_RELEASE_AGE_DAYS:
+        errors.append(f"maximum Release age: 0 to {MAX_RELEASE_AGE_DAYS} days")
     if data["kind"] not in RepoKind:
         errors.append("type: must be apt, arch or generic")
     if tool not in Tool or tool == Tool.EXPORT:
@@ -513,6 +557,17 @@ def create(db: Session, data: dict[str, Any], *, actor: str, ip: str = "") -> Re
             detail={"stage": "create"},
             commit=False,
         )
+    if repo.signing_keys:
+        audit.record(
+            db,
+            actor=actor,
+            ip=ip,
+            action="repo.signing_keys",
+            target_type="repository",
+            target_id=repo.slug,
+            detail={"added": list(repo.signing_keys), "removed": []},
+            commit=False,
+        )
     db.commit()
     db.refresh(repo)
     return repo
@@ -523,6 +578,7 @@ def update(
 ) -> Repository:
     """Apply validated form data to a repository (the slug never changes) and audit it."""
     before = {field: getattr(repo, field) for field in ("slug", "name", "verify_signatures")}
+    keys_before = list(repo.signing_keys or [])
     for field in DATA_FIELDS:
         if field == "slug" or field not in data:
             continue
@@ -546,6 +602,21 @@ def update(
             target_type="repository",
             target_id=repo.slug,
             detail={"stage": "update"},
+            commit=False,
+        )
+    keys_after = list(repo.signing_keys or [])
+    if keys_after != keys_before:
+        audit.record(
+            db,
+            actor=actor,
+            ip=ip,
+            action="repo.signing_keys",
+            target_type="repository",
+            target_id=repo.slug,
+            detail={
+                "added": [key for key in keys_after if key not in keys_before],
+                "removed": [key for key in keys_before if key not in keys_after],
+            },
             commit=False,
         )
     db.commit()

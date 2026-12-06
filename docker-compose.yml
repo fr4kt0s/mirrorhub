@@ -82,6 +82,11 @@ services:
         target: /export
         volume:
           nocopy: true
+      - type: volume  # quarantine incidents: list, download, mark investigated
+        source: quarantine
+        target: /quarantine
+        volume:
+          nocopy: true
     expose: ["8000"]
     healthcheck:
       test: ["CMD", "python", "-m", "mirrorhub.healthcheck", "web"]
@@ -114,6 +119,13 @@ services:
       - type: volume
         source: mirror_data
         target: /data
+        volume:
+          nocopy: true
+      # Files that fail the integrity check after a sync are moved here; the drop
+      # folder itself is not writable for sync workers.
+      - type: volume
+        source: quarantine
+        target: /quarantine
         volume:
           nocopy: true
     healthcheck: *worker-healthcheck
@@ -218,6 +230,15 @@ volumes:
       type: none
       o: bind
       device: ${HOST_EXPORT_DIR:?set HOST_EXPORT_DIR in .env}
+  # Quarantine (operations handbook, "Quarantine"): must exist on the host. Default
+  # next to the exports; the importer and the drop-folder housekeeping ignore
+  # _-prefixed directories, the uploader transfers only the report unless enabled.
+  quarantine:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${HOST_QUARANTINE_DIR:-${HOST_EXPORT_DIR}/_quarantine}
 
   # ---- Alternative: NFS-backed named volumes (replace the two blocks above) ----
   # Options explained in docs/operations-handbook.md, section 4.8 (NFS tuning).

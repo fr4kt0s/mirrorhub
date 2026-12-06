@@ -4,8 +4,10 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlmodel import Session, col, func, select
 
 from mirrorhub.enums import JobStatus
+from mirrorhub.export import quarantine
 from mirrorhub.models import Job, Repository
 from mirrorhub.services import scheduler, storage
+from mirrorhub.settings import get_settings
 from mirrorhub.web.deps import CurrentUser, get_db, render, require_user
 
 router = APIRouter()
@@ -47,5 +49,8 @@ def dashboard(
             "repos": repos,
             "upcoming": upcoming,
             "usage": storage.mount_usage(),
+            "quarantine_open": sum(
+                1 for info in quarantine.list_incidents(get_settings().quarantine_dir) if info.open
+            ),
         },
     )

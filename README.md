@@ -58,6 +58,8 @@ uses it for variable substitution.
 | PUID, PGID | 1000 | Non-root numeric IDs of all containers. Must be able to write the NFS directories. Rebuild images after changing them. |
 | HOST_DATA_DIR | /mnt/repository | Host path of the mirror tree, seen as /data in the containers. |
 | HOST_EXPORT_DIR | /mnt/repository/export | Host path of the drop folder, seen as /export. |
+| HOST_QUARANTINE_DIR | HOST_EXPORT_DIR/_quarantine | Host path of the quarantine, seen as /quarantine in web and the sync workers; must exist (operations handbook 4.12). |
+| MIRRORHUB_QUARANTINE_MAX_INCIDENT_MB, _MAX_TOTAL_MB, _KEEP_DAYS | 2048, 20480, 90 | Quarantine limits; above them only the report is kept. Investigated incidents are removed after KEEP_DAYS. |
 | MIRRORHUB_HOSTNAME | localhost | Name clients use. Caddy serves exactly this name and issues its internal-CA certificate for it. |
 | HTTPS_PORT | 8443 | Published host port. The container port is always 8443. |
 | MIRRORHUB_PUBLIC_ORIGIN | https://localhost:8443 | Exact origin in the browser address bar: `https://<MIRRORHUB_HOSTNAME>:<HTTPS_PORT>`. Used for CSRF origin checks; a mismatch rejects the login and every form with 403. |
@@ -104,8 +106,10 @@ because Docker cannot change an existing network.
 
 ### Storage rules
 
-HOST_DATA_DIR and HOST_EXPORT_DIR are host-side mount sources. Create them before
-starting Compose, and arrange ownership and permissions on the NFS server when
+HOST_DATA_DIR, HOST_EXPORT_DIR and the quarantine directory (HOST_QUARANTINE_DIR,
+default HOST_EXPORT_DIR/_quarantine) are host-side mount sources. Create them
+before starting Compose (also the quarantine directory when upgrading to a
+release with it), and arrange ownership and permissions on the NFS server when
 NFS is used.
 
 Do not put SQLite, its WAL files, the project directory or local worker guard
@@ -688,10 +692,32 @@ give (docs/export-contract.md, "Repository index check"). The repository setting
   the findings recorded in `manifest.json`.
 - `warn`: sync and export succeed; the findings go to the job log, the job
   summary and `manifest.json`. For upstream repositories that are inconsistent
-  themselves.
+  themselves (missing files, unreadable indices). A file with another size or
+  SHA-256 than its index names blocks in both modes and is quarantined (below).
 - `off`: no index is read.
 
 On the receiver, `check --index` runs the same check (docs/importer.md).
+
+Before the index check, MirrorHub verifies every APT `InRelease` / `Release.gpg`
+in the tree with gpgv against the keyring (*Settings → Keys*), whatever tool
+fetched it, and reads the indices only from the signed text. A bad signature, a
+Release older than one already accepted (rollback) or a Release replaced after
+the check always stops the sync or export. Missing keys, unsigned or expired
+Release files, Release files older than *Maximum Release age* and index files
+the signed Release does not list stop it in mode `block` and are recorded in
+`warn`. Setting *Upstream signature check* per repository (`block` for new
+repositories, `warn` after the upgrade to `0013`). *Allowed signing keys* per
+repository (migration `0014`, like APT's `signed-by`) limit which keys of the
+keyring may sign it; a Release signed only by other keys always blocks. Introduction
+and findings: operations handbook, section 4.11.
+
+A file whose size or SHA-256 differs from its index (in every index check mode
+but `off`), or a Release file with a bad signature, is never exported: after a
+sync the worker moves it out of the mirror into the quarantine (page
+*Quarantine*, `HOST_QUARANTINE_DIR`) and syncs again, so it is downloaded anew;
+if the upstream serves it wrong again, the sync fails. Only the report crosses
+the diode (event `quarantine`), unless the uploader is told otherwise.
+Operations handbook, section 4.12.
 
 What MirrorHub keeps on the local state volume:
 
@@ -932,8 +958,8 @@ MIRRORHUB_URL=https://<MIRRORHUB_HOSTNAME>:<HTTPS_PORT> sh scripts/smoke_test.sh
 ```
 
 It needs Python 3.10 or newer on the host and no admin password. It only
-reads, except for a probe file in /export that it creates and deletes. The eight
-checks:
+reads, except for probe files in /export and /quarantine that it creates and
+deletes. The nine checks:
 
 | Check | Passes when |
 |---|---|
@@ -942,8 +968,9 @@ checks:
 | auth redirect | /jobs without a session redirects to the login page. |
 | worker tools | debmirror and gpgv exist in every worker replica. Missing patch or ed is a warning (no index diffs). |
 | gpg keyring | /gnupg/trustedkeys.gpg contains public keys in every worker replica. |
-| export tools | zstd and gpg exist in worker-export. |
+| export tools | zstd, gpg and gpgv exist in worker-export. |
 | export writable | worker-export can create and delete a file in /export. On failure it reports the container uid:gid and the directory's owner and mode. |
+| quarantine writable | The first sync worker can create and delete a file in /quarantine (`HOST_QUARANTINE_DIR`). |
 | mirror data space | /data has at least 10 % free (--min-free-pct). |
 
 The exit code is 0 unless a check fails; warnings do not fail. Extra arguments

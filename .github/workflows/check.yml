@@ -114,8 +114,8 @@ jobs:
 
       - name: Prepare .env and host directories
         run: |
-          mkdir -p /tmp/mirrorhub/data /tmp/mirrorhub/export
-          chmod 0777 /tmp/mirrorhub/data /tmp/mirrorhub/export
+          mkdir -p /tmp/mirrorhub/data /tmp/mirrorhub/export /tmp/mirrorhub/export/_quarantine
+          chmod 0777 /tmp/mirrorhub/data /tmp/mirrorhub/export /tmp/mirrorhub/export/_quarantine
           cp .env.example .env
           sed -i \
             -e 's|^HOST_DATA_DIR=.*|HOST_DATA_DIR=/tmp/mirrorhub/data|' \

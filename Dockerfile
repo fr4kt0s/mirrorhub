@@ -19,7 +19,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     HOME=/tmp
 RUN groupadd --gid "${PGID}" mirror \
  && useradd --uid "${PUID}" --gid "${PGID}" --no-create-home --shell /usr/sbin/nologin mirror \
- && mkdir -p /var/lib/mirrorhub /gnupg /data /export \
+ && mkdir -p /var/lib/mirrorhub /gnupg /data /export /quarantine \
  && chown mirror:mirror /var/lib/mirrorhub /gnupg
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
@@ -121,10 +121,10 @@ USER mirror
 ENV MIRRORHUB_ROLE=worker MIRRORHUB_TOOL=ftpsync
 CMD ["python", "-m", "mirrorhub.worker.main", "--tool", "ftpsync"]
 
-# ---------- worker-export: tar, zstd, gnupg for signing ----------
+# ---------- worker-export: tar, zstd, gnupg for signing, gpgv for upstream signatures ----------
 FROM apt-base AS worker-export
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tar zstd gnupg coreutils \
+ && apt-get install -y --no-install-recommends tar zstd gnupg gpgv coreutils \
  && rm -rf /var/lib/apt/lists/*
 USER mirror
 ENV MIRRORHUB_ROLE=worker MIRRORHUB_TOOL=export

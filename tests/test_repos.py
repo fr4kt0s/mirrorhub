@@ -609,3 +609,52 @@ def test_wget_preview_keeps_edited_text_and_resets(admin: TestClient, csrf_token
 def test_wget_preview_requires_login(client: TestClient) -> None:
     response = client.post("/repos/wget-preview", data={}, follow_redirects=False)
     assert response.status_code in (303, 401, 403)
+
+
+def test_signing_keys_are_normalised_stored_and_audited(admin: TestClient, csrf_token: str) -> None:
+    """Checkbox choices and the free field merge; gpg's spaced output is accepted."""
+    data: dict[str, object] = {
+        **_form(signing_keys="f6ec b376 2474 eda9 d21b  7022 8719 20d1 991b c93c"),
+        "signing_key_choice": [
+            "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+            "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+        ],
+    }
+    response = admin.post("/repos", data=data, headers={"X-CSRF-Token": csrf_token})
+    assert response.status_code == 303
+    assert _repos()[0].signing_keys == [
+        "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+        "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+    ]
+    with Session(get_engine()) as db:
+        entry = db.exec(select(AuditLog).where(AuditLog.action == "repo.signing_keys")).one()
+    assert entry.detail == {
+        "added": [
+            "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+            "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+        ],
+        "removed": [],
+    }
+
+
+def test_signing_key_must_be_a_full_fingerprint(admin: TestClient, csrf_token: str) -> None:
+    response = _post(admin, csrf_token, "/repos", _form(signing_keys="871920D1991BC93C"))
+    assert response.status_code == 400
+    assert "not a 40-digit fingerprint" in response.text
+    assert _repos() == []
+
+
+def test_changing_signing_keys_is_audited(admin: TestClient, csrf_token: str) -> None:
+    assert _post(admin, csrf_token, "/repos", _form()).status_code == 303
+    repo = _repos()[0]
+    response = _post(
+        admin,
+        csrf_token,
+        f"/repos/{repo.id}",
+        _form(signing_keys="F6ECB3762474EDA9D21B7022871920D1991BC93C"),
+    )
+    assert response.status_code == 303
+    assert _repos()[0].signing_keys == ["F6ECB3762474EDA9D21B7022871920D1991BC93C"]
+    with Session(get_engine()) as db:
+        entry = db.exec(select(AuditLog).where(AuditLog.action == "repo.signing_keys")).one()
+    assert entry.detail == {"added": ["F6ECB3762474EDA9D21B7022871920D1991BC93C"], "removed": []}

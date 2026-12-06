@@ -21,6 +21,30 @@
     </select>
   </label>
   <p class="muted">Reads the APT (Release, Packages, Sources) and Arch (<code>*.db</code>) indices and checks every file they name against the export's inventory: present, same size and SHA-256. Use <em>warn</em> for upstream repositories that are inconsistent themselves.</p>
+  <label>Upstream signature check (APT)
+    <select name="signature_check">
+      <option value="block" {% if values.signature_check in ("", "block") %}selected{% endif %}>block: stop on any finding</option>
+      <option value="warn" {% if values.signature_check == "warn" %}selected{% endif %}>warn: record unsigned, expired, stale or unlisted; integrity findings still stop</option>
+      <option value="off" {% if values.signature_check == "off" %}selected{% endif %}>off: do not check signatures</option>
+    </select>
+  </label>
+  {% set keyring = keyring_keys() %}
+  {% set keyring_fprs = keyring | map(attribute="fingerprint") | list %}
+  {% set chosen_keys = (values.signing_keys or "").split() %}
+  <fieldset class="signing-keys">
+    <legend>Allowed signing keys</legend>
+    {% for key in keyring %}
+    <label class="check"><input type="checkbox" name="signing_key_choice" value="{{ key.fingerprint }}" {% if key.fingerprint in chosen_keys %}checked{% endif %}> <code>{{ key.fingerprint }}</code> {{ key.uid }}</label>
+    {% else %}
+    <p class="muted">The keyring is empty (Settings → Keys).</p>
+    {% endfor %}
+    <label>Other fingerprints (one per line, 40 hex digits)
+      <textarea name="signing_keys" rows="2" spellcheck="false">{{ chosen_keys | reject("in", keyring_fprs) | join("\n") }}</textarea>
+    </label>
+    <p class="muted">Like APT's <code>signed-by</code>: only these primary keys may sign this repository's Release files. A valid signature by another key in the keyring fails the check. Leave everything empty to accept any key in the keyring; every job then notes it.</p>
+  </fieldset>
+  <label>Maximum Release age (days, 0 = no limit) <input name="max_release_age_days" value="{{ values.max_release_age_days or 0 }}" inputmode="numeric"></label>
+  <p class="muted">Every <code>InRelease</code> / <code>Release.gpg</code> in the tree is checked with gpgv against the keyring (Settings → Keys), whatever tool fetched it, after each sync and before each export. Indices are read only from the signed text. A bad signature, a Release dated before one already accepted (rollback) or a Release changed after the check always stop the job. Set an age limit only for upstreams that refresh their Release files often (Debian, Ubuntu: 7, security suites: 2).</p>
   <label class="check"><input type="checkbox" name="chain_export" {% if values.chain_export %}checked{% endif %}> Queue an export after a successful sync</label>
   <p class="muted">Applies to manual syncs and to schedules set to "Use the repository setting".</p>
 </fieldset>

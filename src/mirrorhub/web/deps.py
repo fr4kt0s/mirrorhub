@@ -15,7 +15,7 @@ from mirrorhub import archfilter, buildinfo, cronhelp
 from mirrorhub.db import get_engine
 from mirrorhub.models import Admin, AuthSession
 from mirrorhub.security import auth, csrf, validators
-from mirrorhub.services import scheduler
+from mirrorhub.services import gpg, scheduler
 
 log = logging.getLogger("mirrorhub.security")
 
@@ -37,6 +37,17 @@ def _schedule_time(value: datetime | None) -> str:
 
 templates.env.filters["schedule_time"] = _schedule_time
 templates.env.globals["max_extra_files"] = validators.MAX_EXTRA_FILES
+
+
+def _keyring_keys() -> list[gpg.KeyInfo]:
+    """List the keyring for the repository form; empty when gpg cannot read it."""
+    try:
+        return gpg.list_keys()
+    except (gpg.GpgError, OSError):
+        return []
+
+
+templates.env.globals["keyring_keys"] = _keyring_keys
 templates.env.globals["wget_arch_groups"] = archfilter.ARCH_GROUPS
 templates.env.globals["wget_arch_reject"] = lambda text: archfilter.reject_regex(
     [part for part in str(text or "").replace(",", " ").split() if archfilter.canonical(part)]
@@ -63,6 +74,7 @@ NAV: list[tuple[str, str]] = [
     ("Storage", "/storage"),
     ("Presets", "/presets"),
     ("Keys", "/keys"),
+    ("Quarantine", "/quarantine"),
     ("Config", "/config"),
     ("Notifications", "/notifications"),
     ("Settings", "/settings"),

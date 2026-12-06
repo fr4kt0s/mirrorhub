@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from mirrorhub import buildinfo, indexcheck
 from mirrorhub.importer import events, permissions, progress, repair, tree, uiauth
@@ -367,14 +368,27 @@ def _print_drift(export_id: str, drift: list[str]) -> None:
         _print_differences(drift)
 
 
-def _base_of(path: Path) -> str | None:
-    """base_export_id from manifest.json, or None if it cannot be read."""
+def _manifest_of(path: Path) -> dict[str, Any]:
+    """manifest.json of an export directory, or {} if it cannot be read."""
     try:
         value = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
-    base = value.get("base_export_id") if isinstance(value, dict) else None
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _base_of(path: Path) -> str | None:
+    """base_export_id from manifest.json, or None if it cannot be read."""
+    base = _manifest_of(path).get("base_export_id")
     return base if isinstance(base, str) and base else None
+
+
+def _release_date_of(path: Path) -> str | None:
+    """Newest verified upstream Release date the sender recorded (None if not recorded)."""
+    index_check = _manifest_of(path).get("index_check")
+    signatures = index_check.get("signatures") if isinstance(index_check, dict) else None
+    value = signatures.get("newest_date") if isinstance(signatures, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
 def _jumped_by(path: Path, pending: list[Path], last: str | None) -> str | None:
@@ -421,6 +435,7 @@ def _emit_outcome(
         duration_s=round(time.monotonic() - started, 1),
         tree_verified=outcome.whole_tree_checked,
         repair=outcome.repair,
+        release_date=_release_date_of(path),
     )
     if outcome.whole_tree_checked:  # the post-check compared the whole tree
         _emit_tree_check(
@@ -830,6 +845,24 @@ def _warn_permissions(config: Config, slug: str, directories: list[Path]) -> Non
     )
 
 
+QUARANTINE_DIRNAME = "_quarantine"
+
+
+def quarantine_incidents(export_dir: Path) -> list[str]:
+    """Quarantine incidents the sender's uploader delivered into the inbox (slug/incident).
+
+    Only listed: the importer never reads, unpacks or applies anything below
+    ``_quarantine/`` (a slug never starts with ``_``, SLUG_RE). The files are evidence
+    of a failed integrity check; inspect them on an isolated system.
+    """
+    root = export_dir / QUARANTINE_DIRNAME
+    if not root.is_dir() or root.is_symlink():
+        return []
+    return sorted(
+        f"{done.parent.parent.name}/{done.parent.name}" for done in root.glob("*/*/.done")
+    )
+
+
 def _status(config: Config, slug: str | None) -> int:
     slugs = [slug] if slug else _state_slugs(config)
     for name in slugs:
@@ -838,6 +871,14 @@ def _status(config: Config, slug: str | None) -> int:
         print(
             f"{name}: last={state.last_export_id} "
             f"applied={len(state.history) - skipped} superseded={skipped}"
+        )
+    incidents = quarantine_incidents(config.export_dir)
+    if incidents and slug is None:
+        print(
+            f"quarantine: {len(incidents)} incident(s) in {config.export_dir / QUARANTINE_DIRNAME}"
+            " (files that failed the sender's integrity check; never imported): "
+            + ", ".join(incidents[:5])
+            + (" …" if len(incidents) > 5 else "")
         )
     return 0
 

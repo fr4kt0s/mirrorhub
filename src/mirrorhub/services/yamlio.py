@@ -51,6 +51,9 @@ REPO_FIELDS: tuple[str, ...] = (
     "export_split_mb",
     "chain_export",
     "index_check",
+    "signature_check",
+    "max_release_age_days",
+    "signing_keys",
 )
 SCHEDULE_FIELDS: tuple[str, ...] = (
     "repo_slug",
@@ -94,6 +97,10 @@ def _defaults() -> dict[str, Any]:
         "export_split_mb": 0,
         "chain_export": False,
         "index_check": "block",
+        # files written before the setting: like the migration of existing repositories
+        "signature_check": "warn",
+        "max_release_age_days": 0,
+        "signing_keys": [],
     }
 
 
@@ -211,11 +218,16 @@ def build_plan(
             "wget_custom_args",
         ):
             data[list_field] = _as_list(data[list_field])
+        # fingerprints may be written with spaces, as gpg prints them
+        data["signing_keys"] = [
+            "".join(str(key).split()).upper() for key in _as_list(data["signing_keys"])
+        ]
         for text_field in ("include_regex", "exclude_regex"):
             value = data[text_field]
             data[text_field] = "" if value is None else str(value)
-        if data["index_check"] is False:  # YAML 1.1 reads a plain off as false
-            data["index_check"] = "off"
+        for mode_field in ("index_check", "signature_check"):
+            if data[mode_field] is False:  # YAML 1.1 reads a plain off as false
+                data[mode_field] = "off"
         if not isinstance(data["retry_policy"], dict):
             data["retry_policy"] = default_retry_policy()
 

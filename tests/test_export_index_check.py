@@ -175,7 +175,7 @@ def test_worker_fails_without_retry_and_logs_the_findings(configured: Settings) 
         assert db.get(RepoLock, repo.id or 0) is None
         log_text = Path(job.log_path).read_text(encoding="utf-8")
     assert "#   missing: pool/tool_1_all.deb (from Packages)" in log_text
-    assert "# export refused: index check (mode block)" in log_text
+    assert "# export refused: index or signature check (mode block)" in log_text
 
 
 def test_export_anyway_from_the_job_page(

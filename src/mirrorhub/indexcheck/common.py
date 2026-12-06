@@ -53,7 +53,9 @@ READ_ERRORS: tuple[type[BaseException], ...] = (
 class Finding:
     """One problem: kind, the path concerned and the index that names it."""
 
-    kind: str  # missing | size | sha256 | unparsable | unsafe
+    # missing | size | sha256 | unparsable | unsafe; sender only (upstream signatures):
+    # unlisted | unverified | unsigned | signature | expired | stale | rollback | changed
+    kind: str
     path: str
     source: str
     detail: str = ""

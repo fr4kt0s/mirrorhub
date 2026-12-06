@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     data_dir: Path = Path("/data")
     export_dir: Path = Path("/export")
     gnupg_dir: Path = Path("/gnupg")
+    # Files that fail the integrity check are moved here (mirrorhub.export.quarantine);
+    # in Compose a separate mount, by default <HOST_EXPORT_DIR>/_quarantine.
+    quarantine_dir: Path = Path("/quarantine")
+    quarantine_max_incident_mb: int = Field(default=2048, ge=0, le=10_000_000)
+    quarantine_max_total_mb: int = Field(default=20480, ge=0, le=100_000_000)
+    # Incidents marked investigated are removed after this many days; open never.
+    quarantine_keep_days: int = Field(default=90, ge=1, le=36500)
 
     admin_username: str = "admin"
     admin_password: str = ""

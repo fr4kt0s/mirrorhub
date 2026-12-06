@@ -31,6 +31,7 @@ reverse direction, and the check needs only Python's standard library.
 | MirrorHub import &lt;repo&gt; | last import succeeded, nothing published that is not imported | an export published on the sender is not imported after `import_lag_warn_hours` | last import failed (until the next success), or not imported after `import_lag_crit_hours` |
 | MirrorHub tree &lt;repo&gt; | tree matches `files.json` of the last applied export | differences (`tree_drift_state`, default WARN); index findings of the newest `check --index`/`import --index` event `index_check` (same state, not cleared by quick checks); last `check` failed; no tree check for `tree_check_warn_hours` or no SHA-256 check for `tree_hash_warn_hours` (if > 0) | differences with `tree_drift_state` 2 |
 | MirrorHub importer | importer event files readable, last import run exit code 0, 11 or 12 | unreadable files; last run ended with another exit code; no import run for `importer_run_warn_hours` (if > 0) | (UNKNOWN: directory missing) |
+| MirrorHub quarantine | no open incident (shown once a `quarantine` event arrived) | a quarantine incident on the sender is not marked investigated | an open incident where the upstream served the same file wrong again |
 
 The import, tree and importer services appear only when `importer_events_dir` is
 set. Metrics: age of the last sync, export, import and import run, import lag,
@@ -50,7 +51,7 @@ On the MirrorHub web UI, *Notifications*:
 2. *Test* the channel: a JSON file appears in `/export/_events/` (host:
    `HOST_EXPORT_DIR/_events/`).
 3. Create event rules for this channel, for all repositories: `job_succeeded`,
-   `job_failed`, `export_published`, `low_disk`.
+   `job_failed`, `export_published`, `low_disk`, `quarantine`.
 
 Details: README, section "File channel (events through the data diode)".
 
@@ -198,6 +199,7 @@ stay at their last state; remove them in the discovery (or list them in
 | `disk_alert_hours` | 24 | how long a `low_disk` event keeps the disk service WARN/CRIT |
 | `feed_warn_hours` | 0 (off) | WARN when no sender event arrived for this long |
 | `import_lag_warn_hours`, `import_lag_crit_hours` | 6, 24 (0 = off) | a published export not imported for this long |
+| `release_age_warn_hours`, `release_age_crit_hours` | 0, 0 (off) | the newest upstream Release the sender verified for the last imported export is older than this (metric `release_age` on the import service; needs the sender's signature check, operations handbook 4.11). Only for repositories whose upstream refreshes its Release files often, e.g. 72/168 for a `-security` suite; set per repository under `repos` |
 | `importer_run_warn_hours` | 0 (off) | WARN when the importer did not run for this long; about 2–3 × the import timer interval |
 | `tree_drift_state` | 1 | state for tree differences: 1 WARN, 2 CRIT |
 | `tree_check_warn_hours` | 0 (off) | WARN when no tree check (after an import or `check`) for this long |

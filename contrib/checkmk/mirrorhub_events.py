@@ -17,6 +17,7 @@ This script reads both and prints Checkmk local-check lines:
     MirrorHub import <repo>   last import result; published exports not imported yet
     MirrorHub tree <repo>     receiver tree vs. files.json (importer tree checks)
     MirrorHub importer        importer event files and the last import run
+    MirrorHub quarantine      sender quarantine incidents not yet marked investigated
 
 Step-by-step setup: docs/checkmk.md in the MirrorHub repository.
 
@@ -91,6 +92,8 @@ DEFAULTS: dict[str, Any] = {
     "importer_events_dir": "",
     "import_lag_warn_hours": 6,
     "import_lag_crit_hours": 24,
+    "release_age_warn_hours": 0,
+    "release_age_crit_hours": 0,
     "importer_run_warn_hours": 0,
     "tree_drift_state": WARN,
     "tree_check_warn_hours": 0,
@@ -163,7 +166,14 @@ def _keep(event: dict[str, Any], when: datetime, *keys: str) -> dict[str, Any]:
 IMPORTER_SLOTS = {
     "import_applied": (
         "import_ok",
-        ("export_id", "export_mode", "payload_count", "deleted_count", "duration_s"),
+        (
+            "export_id",
+            "export_mode",
+            "payload_count",
+            "deleted_count",
+            "duration_s",
+            "release_date",
+        ),
     ),
     "import_adopted": ("import_ok", ("export_id", "export_mode")),
     "import_failed": ("import_failed", ("export_id", "error", "error_kind", "exit_code")),
@@ -235,6 +245,20 @@ def merge_event(state: dict[str, Any], event: dict[str, Any]) -> None:
         record = _keep(event, when, "level", "percent", "path")
         if _newer(state.get("disk"), record):
             state["disk"] = record
+        return
+
+    if kind == "quarantine":
+        key = f"{event.get('repo')}/{event.get('incident')}"
+        record = _keep(event, when, "repo", "incident", "state", "repeated", "job_id")
+        files = event.get("files")
+        if isinstance(files, list):
+            record["files"] = len(files)
+        incidents = state.setdefault("quarantine", {})
+        if _newer(incidents.get(key), record):
+            previous = incidents.get(key) or {}
+            if "files" not in record and "files" in previous:
+                record["files"] = previous["files"]
+            incidents[key] = record
         return
 
     repo = event.get("repo")
@@ -436,6 +460,32 @@ def disk_result(state: dict[str, Any], config: dict[str, Any], now: datetime) ->
     )
 
 
+def quarantine_result(state: dict[str, Any], now: datetime) -> Result | None:
+    """Sender quarantine incidents: WARN while open, CRIT if a file was served wrong again.
+
+    None until a quarantine event arrived (rule for event "quarantine" on the sender's
+    file channel).
+    """
+    incidents = state.get("quarantine")
+    if not incidents:
+        return None
+    open_ = {key: rec for key, rec in incidents.items() if rec.get("state") != "investigated"}
+    metrics = [f"quarantine_open={len(open_)}"]
+    if not open_:
+        return Result(OK, "MirrorHub quarantine", "No open quarantine incident", metrics)
+    repeated = [key for key, rec in open_.items() if rec.get("repeated")]
+    newest = max(open_.items(), key=lambda item: str(item[1].get("time", "")))
+    text = (
+        f"{len(open_)} open quarantine incident(s), newest {newest[0]} "
+        f"({newest[1].get('files', '?')} file(s), {_ago(newest[1], now)}); investigate on "
+        "the sender (Quarantine page)"
+    )
+    if repeated:
+        text += f"; served wrong again: {', '.join(sorted(repeated))}"
+        return Result(CRIT, "MirrorHub quarantine", text, metrics)
+    return Result(WARN, "MirrorHub quarantine", text, metrics)
+
+
 def feed_result(
     state: dict[str, Any], files: int, errors: int, config: dict[str, Any], now: datetime
 ) -> Result:
@@ -519,6 +569,8 @@ def import_result(
         )
         return Result(CRIT, service, text, metrics)
 
+    release_status, release_text = _release_age(repo, ok, config, now, metrics)
+
     if waiting and published is not None:
         status = OK
         if crit_s and lag_s >= crit_s:
@@ -527,9 +579,9 @@ def import_result(
             status = WARN
         text = (
             f"Export {published.get('export_id')} published {_human(lag_s)} ago, "
-            f"not imported yet; {last}"
+            f"not imported yet; {last}{release_text}"
         )
-        return Result(status, service, text, metrics)
+        return Result(max(status, release_status), service, text, metrics)
 
     if ok is None or ok_age is None:
         return Result(UNKNOWN, service, "No import result received yet", metrics)
@@ -540,7 +592,40 @@ def import_result(
     if isinstance(ok.get("duration_s"), (int, float)):
         details.append(f"{ok['duration_s']} s")
     text = f"Last import {ok.get('export_id')} ({', '.join(details)}) {_human(ok_age)} ago"
-    return Result(OK, service, text, metrics)
+    return Result(release_status, service, text + release_text, metrics)
+
+
+def _release_age(
+    repo: str,
+    ok: dict[str, Any] | None,
+    config: dict[str, Any],
+    now: datetime,
+    metrics: list[str],
+) -> tuple[int, str]:
+    """Age of the newest upstream Release the sender verified for the last import.
+
+    Adds metric release_age (seconds) when the export recorded it; WARN/CRIT after
+    release_age_*_hours (0 = no level). Returns (state, text to append).
+    """
+    value = (ok or {}).get("release_date")
+    if not isinstance(value, str) or not value:
+        return OK, ""
+    try:
+        released = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return OK, ""
+    if released.tzinfo is None:
+        released = released.replace(tzinfo=timezone.utc)
+    age = max((now - released).total_seconds(), 0.0)
+    warn_s = float(_option(config, repo, "release_age_warn_hours") or 0) * 3600
+    crit_s = float(_option(config, repo, "release_age_crit_hours") or 0) * 3600
+    metrics.append(_metric("release_age", age, warn_s, crit_s))
+    status = OK
+    if crit_s and age >= crit_s:
+        status = CRIT
+    elif warn_s and age >= warn_s:
+        status = WARN
+    return status, f"; upstream Release {_human(age)} old"
 
 
 def tree_result(repo: str, entry: dict[str, Any], config: dict[str, Any], now: datetime) -> Result:
@@ -673,6 +758,9 @@ def run(config: dict[str, Any], now: datetime | None = None) -> list[Result]:
     disk = disk_result(state, config, now)
     if disk is not None:
         results.append(disk)
+    quarantined = quarantine_result(state, now)
+    if quarantined is not None:
+        results.append(quarantined)
     for repo, entry in sorted(state.get("repos", {}).items()):
         if repo in ignored:
             continue

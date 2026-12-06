@@ -18,9 +18,18 @@ from sqlmodel import Session, col, select
 
 from mirrorhub import __version__, buildinfo, indexcheck
 from mirrorhub.db import get_engine
-from mirrorhub.enums import IndexCheck
-from mirrorhub.export import manifest, metadata_store, pack, reconcile, repair
+from mirrorhub.enums import IndexCheck, SignatureCheck
+from mirrorhub.export import (
+    manifest,
+    metadata_store,
+    pack,
+    quarantine,
+    reconcile,
+    repair,
+    signatures,
+)
 from mirrorhub.export.manifest import ExportError, Inventory, Pulse
+from mirrorhub.indexcheck import apt as apt_index
 from mirrorhub.models import Export, Job, Repository
 from mirrorhub.services import audit
 from mirrorhub.settings import Settings
@@ -36,11 +45,28 @@ Note = Callable[[str], None]
 
 
 class IndexCheckFailed(ExportError):
-    """The repository index check found problems and the mode is block."""
+    """The index or upstream signature check found problems that block.
 
-    def __init__(self, report: indexcheck.Report) -> None:
-        super().__init__(report.message())
+    ``integrity``: a signature, rollback or changed-after-verification finding; the
+    message then starts with signatures.INTEGRITY_PREFIX, which the job page uses to
+    withhold "Export anyway".
+    """
+
+    def __init__(
+        self,
+        report: indexcheck.Report,
+        *,
+        integrity: bool = False,
+        inventory: Inventory | None = None,
+    ) -> None:
+        message = report.message()
+        if integrity:
+            message = f"{signatures.INTEGRITY_PREFIX}; {message}"
+        super().__init__(message)
         self.report = report
+        self.integrity = integrity
+        # the inventory the findings refer to (after a sync: for the quarantine)
+        self.inventory = inventory
 
 
 def write_findings(note: Note | None, report: indexcheck.Report, limit: int = LOG_LINES) -> None:
@@ -102,15 +128,18 @@ def check_sync(
     note: Note | None,
     snapshot: Path | None = None,
 ) -> indexcheck.Report | None:
-    """Index check after a successful sync; None if the check is off.
+    """Signature and index check after a successful sync; None if both are off.
 
-    Uses the sync inventory of a chained export (snapshot, with every digest) or a
-    stat-only inventory (digests from the hash cache only, nothing is hashed), so it
-    finds what an incomplete sync left: missing files and wrong sizes. Findings go to
-    note. Raises IndexCheckFailed in block mode, so the worker can sync again.
+    Verifies the upstream Release signatures (mirrorhub.export.signatures), then reads
+    the indices from the signed texts. Uses the sync inventory of a chained export
+    (snapshot, with every digest) or a stat-only inventory (digests from the hash cache
+    only, nothing is hashed), so it finds what an incomplete sync left: missing files
+    and wrong sizes. Findings go to note. Raises IndexCheckFailed when a finding blocks
+    (integrity findings always), so the worker can sync again.
     """
     mode = _index_mode(job, repo)
-    if mode == IndexCheck.OFF:
+    signature_mode = _signature_mode(job, repo)
+    if mode == IndexCheck.OFF and signature_mode == SignatureCheck.OFF:
         return None
     root = settings.data_dir / repo.slug
     if snapshot is None and (root.is_symlink() or not root.is_dir()):
@@ -118,13 +147,16 @@ def check_sync(
     if snapshot is not None:
         inventory = manifest.load(snapshot)
     else:
+        # New and changed files are hashed (one read of what the sync changed; cached
+        # digests for the rest), so a wrong digest is found here and quarantined.
         pulse(None, "Inventory for the index check")
-        cache = manifest.load_hash_cache(hash_cache_path(settings, repo.slug))
-        inventory = manifest.snapshot(
-            root, pulse, cache, hash_files=False, threads=settings.inventory_threads
-        )
-    pulse(None, "Checking repository indices")
-    report = indexcheck.check(inventory, root, lambda name: pulse(None, f"Reading index {name}"))
+        cache_path = hash_cache_path(settings, repo.slug)
+        cache = manifest.load_hash_cache(cache_path)
+        inventory = manifest.snapshot(root, pulse, cache, threads=settings.inventory_threads)
+        manifest.save_hash_cache(cache_path, cache)
+    outcome, state = _signatures(settings, repo, job, signature_mode, inventory, root, pulse)
+    plan = _collect(mode, outcome, inventory, root, pulse)
+    report = indexcheck.evaluate(plan, inventory)
     log.info(
         "index check after sync",
         extra={
@@ -132,12 +164,66 @@ def check_sync(
             "formats": report.formats,
             "references": report.references,
             "findings": len(report.findings),
+            "signature_mode": signature_mode,
         },
     )
+    _note_any_key(note, outcome)
     write_findings(note, report)
-    if mode == IndexCheck.BLOCK and not report.ok:
-        raise IndexCheckFailed(report)
+    _note_unreferenced(note, plan, inventory)
+    blocks, integrity = signatures.blocking(report.findings, mode, signature_mode)
+    if blocks:
+        raise IndexCheckFailed(report, integrity=integrity, inventory=inventory)
+    _save_signature_state(settings, repo, job, outcome, state)
     return report
+
+
+def quarantine_findings(
+    settings: Settings,
+    repo: Repository,
+    job: Job,
+    failure: IndexCheckFailed,
+    note: Note | None,
+) -> quarantine.Incident | None:
+    """Move the files an integrity failure after a sync names into quarantine.
+
+    Drops their hash cache entries, so the next inventory looks at the new download.
+    Returns the incident (None if no file had to be moved).
+    """
+    if not failure.integrity or failure.inventory is None:
+        return None
+    root = settings.data_dir / repo.slug
+    files = quarantine.candidates(failure.report.findings, failure.inventory)
+    incident = quarantine.isolate(
+        settings.quarantine_dir,
+        repo.slug,
+        job.id or 0,
+        job.attempt,
+        root,
+        files,
+        context={
+            "upstream": f"{repo.upstream_host}{repo.upstream_root}",
+            "tool": repo.tool,
+            "repository": repo.name,
+        },
+        max_incident_bytes=settings.quarantine_max_incident_mb * 1024 * 1024,
+        max_total_bytes=settings.quarantine_max_total_mb * 1024 * 1024,
+    )
+    if incident is None:
+        return None
+    cache_path = hash_cache_path(settings, repo.slug)
+    cache = manifest.load_hash_cache(cache_path)
+    for entry in incident.files:
+        cache.pop(entry["path"], None)
+    manifest.save_hash_cache(cache_path, cache)
+    if note is not None:
+        note(f"quarantine: {incident.summary()}")
+        for entry in incident.files:
+            note(f"  {entry['path']} ({entry['kind']}, sha256 {entry['sha256']})")
+    log.warning(
+        "files quarantined",
+        extra={"slug": repo.slug, "incident": incident.incident_id, "files": len(incident.files)},
+    )
+    return incident
 
 
 def _fsync_directory(path: Path) -> None:
@@ -356,18 +442,110 @@ def _index_mode(job: Job, repo: Repository) -> str:
     return mode
 
 
+def _signature_mode(job: Job, repo: Repository) -> str:
+    """Return the upstream signature check mode: the job's override, else the repository's."""
+    mode = str(job.params.get("signature_check") or repo.signature_check or SignatureCheck.BLOCK)
+    if mode not in SignatureCheck:
+        raise ExportError(f"invalid signature check mode: {mode!r}")
+    return mode
+
+
+def _keyring(settings: Settings, repo: Repository) -> Path:
+    """Return the keyring upstream signatures are checked with (the one debmirror uses)."""
+    return settings.gnupg_dir / Path(repo.keyring_name or "trustedkeys.gpg").name
+
+
+def _signatures(
+    settings: Settings,
+    repo: Repository,
+    job: Job,
+    mode: str,
+    inventory: Inventory,
+    root: Path,
+    pulse: Pulse,
+) -> tuple[signatures.Outcome | None, dict[str, str]]:
+    """Verify the upstream signatures and add rollback findings.
+
+    Returns the outcome (None if the check is off) and the rollback state it was
+    compared with.
+    """
+    if mode == SignatureCheck.OFF:
+        return None, {}
+    pulse(None, "Checking upstream signatures")
+    outcome = signatures.check(
+        mode,
+        inventory,
+        root,
+        _keyring(settings, repo),
+        allowed=list(repo.signing_keys or []),
+        max_age_days=max(repo.max_release_age_days or 0, 0),
+        progress=lambda name: pulse(None, f"Verifying {name}"),
+    )
+    state = signatures.load_state(signatures.state_path(settings.state_dir, repo.slug))
+    if outcome is not None:
+        outcome.findings.extend(signatures.rollbacks(outcome, state))
+    return outcome, state
+
+
+def _save_signature_state(
+    settings: Settings,
+    repo: Repository,
+    job: Job,
+    outcome: signatures.Outcome | None,
+    state: dict[str, str],
+) -> None:
+    """Remember the verified Release dates after a run that nothing blocked."""
+    signatures.save_state(signatures.state_path(settings.state_dir, repo.slug), outcome, state)
+
+
+def _note_any_key(note: Note | None, outcome: signatures.Outcome | None) -> None:
+    if note is not None and outcome is not None and outcome.any_key and outcome.results:
+        note(
+            "signature check: no allowed signing keys set for this repository, "
+            "any key in the keyring is accepted (repository form, Allowed signing keys)"
+        )
+
+
+def _collect(
+    mode: str,
+    outcome: signatures.Outcome | None,
+    current: Inventory,
+    root: Path,
+    pulse: Pulse,
+) -> indexcheck.Plan:
+    """Read the indices (unless the index check is off) and add the signature findings."""
+    if mode == IndexCheck.OFF:
+        plan = indexcheck.Plan()
+    else:
+        pulse(None, "Checking repository indices")
+        plan = indexcheck.collect(
+            current,
+            root,
+            lambda name: pulse(None, f"Reading index {name}"),
+            verified=outcome.verified() if outcome is not None else None,
+        )
+    if outcome is not None:
+        plan.findings.extend(outcome.findings)
+    return plan
+
+
 def _index_plan(
-    mode: str, current: Inventory, root: Path, slug: str, pulse: Pulse
+    mode: str,
+    signature_mode: str,
+    outcome: signatures.Outcome | None,
+    current: Inventory,
+    root: Path,
+    slug: str,
+    pulse: Pulse,
 ) -> indexcheck.Plan | None:
     """Read the repository's indices and compare what is known before packing.
 
     Existence and size are final here; digests of files to be packed are not known
-    yet. In block mode a finding stops the export before anything is packed.
+    yet. A blocking finding stops the export before anything is packed.
     """
-    if mode == IndexCheck.OFF:
+    if mode == IndexCheck.OFF and outcome is None:
         return None
-    pulse(None, "Checking repository indices")
-    plan = indexcheck.collect(current, root, lambda name: pulse(None, f"Reading index {name}"))
+    plan = _collect(mode, outcome, current, root, pulse)
     report = indexcheck.evaluate(plan, current)
     log.info(
         "index check before packing",
@@ -379,30 +557,64 @@ def _index_plan(
             "findings": len(report.findings),
         },
     )
-    if mode == IndexCheck.BLOCK and not report.ok:
-        raise IndexCheckFailed(report)
+    blocks, integrity = signatures.blocking(report.findings, mode, signature_mode)
+    if blocks:
+        raise IndexCheckFailed(report, integrity=integrity)
     return plan
 
 
 def _index_result(
-    mode: str, plan: indexcheck.Plan | None, current: Inventory, slug: str, note: Note | None
+    mode: str,
+    signature_mode: str,
+    outcome: signatures.Outcome | None,
+    plan: indexcheck.Plan | None,
+    current: Inventory,
+    slug: str,
+    note: Note | None,
 ) -> dict[str, Any]:
     """Compare again with every digest known; return the manifest field.
 
-    Raises ExportError in block mode if anything was found.
+    Also checks that each verified Release file is the one that was packed. Raises
+    IndexCheckFailed if a finding blocks.
     """
     if plan is None:
         return {"mode": mode}
+    plan.findings.extend(signatures.changed_after_verification(outcome, current))
     report = indexcheck.evaluate(plan, current)
+    blocks, integrity = signatures.blocking(report.findings, mode, signature_mode)
+    if blocks:
+        raise IndexCheckFailed(report, integrity=integrity)
+    _note_any_key(note, outcome)
     if not report.ok:
-        if mode == IndexCheck.BLOCK:
-            raise IndexCheckFailed(report)
         write_findings(note, report)
         log.warning(
             "publishing despite index check findings",
             extra={"slug": slug, "mode": mode, "findings": len(report.findings)},
         )
-    return {"mode": mode, **report.summary()}
+    result: dict[str, Any] = {"mode": mode, **report.summary()}
+    if outcome is not None:
+        result["signatures"] = outcome.summary()
+    unreferenced = _note_unreferenced(note, plan, current)
+    if unreferenced:
+        result["unreferenced"] = {
+            "count": len(unreferenced),
+            "lines": unreferenced[: indexcheck.SUMMARY_LINES],
+        }
+    return result
+
+
+def _note_unreferenced(
+    note: Note | None, plan: indexcheck.Plan, inventory: Inventory, limit: int = 20
+) -> list[str]:
+    """Log package files in pool/ that no index references (a hint, never blocking)."""
+    found = apt_index.unreferenced(plan, inventory)
+    if found and note is not None:
+        note(f"index check: {len(found)} package file(s) in pool/ that no index references (hint)")
+        for path in found[:limit]:
+            note(f"  unreferenced: {path}")
+        if len(found) > limit:
+            note(f"  … and {len(found) - limit} more")
+    return found
 
 
 def _record_failure(row_id: int | None, export_id: str, slug: str) -> None:
@@ -449,6 +661,7 @@ def execute(
     if requested not in ("full", "incr"):
         raise ExportError("invalid export mode")
     index_mode = _index_mode(job, repo)
+    signature_mode = _signature_mode(job, repo)
     if repo.export_format not in ("tar", "tar.zst"):
         raise ExportError("invalid export archive format")
     if repo.export_split_mb < 0:
@@ -519,7 +732,10 @@ def execute(
             keep_extra=bool(job.params.get("keep_extra")),
         )
         changed, deleted = repaired.changed, repaired.deleted
-    index_plan = _index_plan(index_mode, current, root, repo.slug, pulse)
+    outcome, signature_state = _signatures(
+        settings, repo, job, signature_mode, current, root, pulse
+    )
+    index_plan = _index_plan(index_mode, signature_mode, outcome, current, root, repo.slug, pulse)
     created_at = datetime.now(UTC)
     export_id = f"{created_at.strftime('%Y%m%dT%H%M%SZ')}-{mode}"
 
@@ -561,7 +777,10 @@ def execute(
         parts = [path for path, _digest in part_digests]
         _fill_digests(current, file_digests, stat_keys, cache)
         manifest.save_hash_cache(cache_path, cache)
-        index_result = _index_result(index_mode, index_plan, current, repo.slug, note)
+        index_result = _index_result(
+            index_mode, signature_mode, outcome, index_plan, current, repo.slug, note
+        )
+        _save_signature_state(settings, repo, job, outcome, signature_state)
         if expected_inventory is not None and expected_inventory != current:
             raise ExportError("repository changed after sync; run sync and export again")
         manifest.save(temporary / "files.json", current)

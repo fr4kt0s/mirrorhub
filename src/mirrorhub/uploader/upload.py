@@ -198,6 +198,50 @@ class Uploader:
             self._result.failures.append(f"events: {exc}")
             log.error("event upload failed: %s", exc)
 
+    # -- quarantine ----------------------------------------------------------------
+
+    def upload_quarantine(self) -> None:
+        """Upload quarantine incidents if enabled (quarantine = "files").
+
+        An incident is complete once its ``.done`` exists; it is uploaded again when its
+        report changes (a later attempt of the same sync added files). ``.done`` goes
+        last. Nothing is deleted or moved on the sender.
+        """
+        if self.config.quarantine != "files":
+            return
+        root = self.config.quarantine_dir or self.config.source_dir / scan.QUARANTINE_DIRNAME
+        if not root.is_dir():
+            return
+        for done in sorted(root.glob(f"*/*/{scan.DONE}")):
+            if self.should_stop():
+                return
+            incident, slug = done.parent, done.parent.parent.name
+            if self.config.slugs and slug not in self.config.slugs:
+                continue
+            try:
+                digest = (incident / "report.json.sha256").read_text(encoding="utf-8").split()[0]
+            except (OSError, IndexError):
+                continue
+            if self.state.quarantine_uploaded(slug, incident.name) == digest:
+                continue
+            remote_dir = f"{scan.QUARANTINE_DIRNAME}/{slug}/{incident.name}"
+            if self.dry_run:
+                self._result.planned.append(f"quarantine {slug}/{incident.name}")
+                continue
+            try:
+                self._target().ensure_dir(remote_dir)
+                for name in (*scan.QUARANTINE_FILES, scan.DONE):
+                    path = incident / name
+                    if not path.is_file():
+                        continue
+                    snapshot = scan.take_snapshot(path)
+                    self._upload_file(path, snapshot, f"{remote_dir}/{name}")
+            except (NotReady, ChangedDuringUpload) as exc:
+                self._result.waiting.append(f"quarantine {slug}/{incident.name}: {exc}")
+                continue
+            self.state.mark_quarantine(slug, incident.name, digest)
+            log.info("uploaded quarantine incident %s/%s", slug, incident.name)
+
     # -- exports -------------------------------------------------------------------
 
     def _after_upload(self, export: scan.ExportDir) -> None:
@@ -379,6 +423,11 @@ class Uploader:
                 log.error("event upload failed: %s", exc)
                 self._disconnect_quietly()
             self.upload_exports()
+            try:
+                self.upload_quarantine()
+            except (UploaderError, OSError) as exc:
+                self._result.failures.append(f"quarantine: {exc}")
+                log.error("quarantine upload failed: %s", exc)
         finally:
             self._disconnect_quietly()
         try:

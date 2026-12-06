@@ -369,11 +369,11 @@ def check_keyring(worker: str, path: str = "/gnupg/trustedkeys.gpg") -> tuple[st
 
 
 def check_export_tools(export_worker: str) -> tuple[str, str]:
-    """Check that zstd and gpg are installed in the export worker."""
-    missing = _missing_tools(export_worker, ("zstd", "gpg"), 1)
+    """Check zstd, gpg (export signing) and gpgv (upstream signatures) in the export worker."""
+    missing = _missing_tools(export_worker, ("zstd", "gpg", "gpgv"), 1)
     if missing:
         raise CheckError(f"missing in {export_worker}: {', '.join(sorted(missing))}")
-    return PASS, f"zstd, gpg present in {export_worker}"
+    return PASS, f"zstd, gpg, gpgv present in {export_worker}"
 
 
 def check_export_writable(export_worker: str, path: str) -> tuple[str, str]:
@@ -396,6 +396,21 @@ def check_export_writable(export_worker: str, path: str) -> tuple[str, str]:
     fields = output.split()
     free = f", {100.0 - float(fields[4].rstrip('%')):.1f}% free" if len(fields) >= 6 else ""
     return PASS, f"{path} writable{free}"
+
+
+def check_quarantine_writable(worker: str, path: str = "/quarantine") -> tuple[str, str]:
+    """Check that a sync worker can write the quarantine (files failing the integrity check)."""
+    probe = f"{path.rstrip('/')}/.mirrorhub-smoke-probe"
+    try:
+        _exec(worker, f'p="{probe}.$$"; echo smoke > "$p" || exit 1; rm -f "$p" || exit 1')
+    except CheckError as error:
+        owner = _exec(
+            worker,
+            f'echo "container uid:gid $(id -u):$(id -g)," '
+            f'"{path} owner $(stat -c %u:%g {path}) mode $(stat -c %a {path})"',
+        ).strip()
+        raise CheckError(f"{error} ({owner})") from error
+    return PASS, f"{path} writable in {worker}"
 
 
 def check_data_space(
@@ -481,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
             "export writable",
             lambda: check_export_writable(args.export_worker, args.export_path),
         ),
+        ("quarantine writable", lambda: check_quarantine_writable(args.worker)),
         (
             "mirror data space",
             lambda: check_data_space(

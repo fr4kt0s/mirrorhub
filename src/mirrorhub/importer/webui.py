@@ -1011,6 +1011,10 @@ class Page:
             ),
             ("Signed", "yes (MANIFEST.sha256.sig)" if info.signed else "no"),
             ("Sender commit", esc(info.sender_commit or "unknown")),
+            (
+                "Upstream signatures",
+                esc(webdata.upstream_signatures(info.manifest) or "not checked by the sender"),
+            ),
             ("Published", "yes (.done)" if info.published else "no (.done missing)"),
             ("Directory", f"<code>{esc(info.directory)}</code>"),
         ]

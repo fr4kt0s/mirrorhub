@@ -98,7 +98,7 @@ Check the database revision (0.10.0: `0012`) and the running commit:
 ```sh
 docker compose exec web python -c "import sqlite3; print(sqlite3.connect('/var/lib/mirrorhub/db/mirrorhub.sqlite3').execute('select version_num from alembic_version').fetchone()[0])"
 docker compose exec web python -c "from mirrorhub import buildinfo; print(buildinfo.describe())"
-MIRRORHUB_URL=https://<host>:<port> sh scripts/smoke_test.sh     # 8/8
+MIRRORHUB_URL=https://<host>:<port> sh scripts/smoke_test.sh     # 9/9
 ```
 
 ### 1.4 Log in to the web interface

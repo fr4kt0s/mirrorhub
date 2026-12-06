@@ -12,6 +12,7 @@ from sqlmodel import Session, col, select
 from mirrorhub import indexcheck
 from mirrorhub.db import get_engine
 from mirrorhub.enums import TERMINAL_JOB_STATUSES, JobStatus, JobType, Tool, Trigger
+from mirrorhub.export import signatures
 from mirrorhub.models import Job, Repository
 from mirrorhub.services import jobs as jobsvc
 from mirrorhub.services import logs, repos
@@ -153,6 +154,7 @@ def detail(
             "rsync_log": _rsync_log(job, repo.slug if repo else None, is_terminal) is not None
             or (job.tool == Tool.FTPSYNC.value and not is_terminal),
             "export_anyway": _export_anyway(job, repo),
+            "signature_failure": _signature_failure(job, repo),
         },
     )
 
@@ -176,6 +178,21 @@ def _export_anyway(job: Job, repo: Repository | None) -> dict[str, str] | None:
     if job.type == JobType.SYNC.value:
         return {"mode": repo.export_mode, "base": ""}
     return None
+
+
+def _signature_failure(job: Job, repo: Repository | None) -> dict[str, bool] | None:
+    """Describe an integrity failure of the upstream signature check; else None.
+
+    ``rollback``: the summary names a rollback, so the page offers to accept the older
+    state (reset of the accepted Release dates).
+    """
+    if (
+        repo is None
+        or job.status != JobStatus.FAILED.value
+        or not job.error_summary.startswith(signatures.INTEGRITY_PREFIX)
+    ):
+        return None
+    return {"rollback": "rollback: " in job.error_summary}
 
 
 def _rsync_log(job: Job, slug: str | None, is_terminal: bool) -> Path | None:

@@ -21,6 +21,46 @@ by this number.
 
 ### Security
 
+- Upstream signature check: after every sync and before every export, every APT
+  `InRelease` (or `Release` + `Release.gpg`) in the tree is verified with gpgv
+  against the keyring, also for ftpsync, rsync and wget mirrors (until now only
+  debmirror checked signatures). The index check reads Release files only from
+  the signed text, so a package or index changed after the upstream signed it is
+  found. Bad signatures, rollbacks (a Release dated before one already accepted)
+  and Release files replaced after the check always block; missing keys,
+  unsigned or expired Release files, Release files older than a configurable age
+  and index files the signed Release does not list block in mode `block`.
+  Setting *Upstream signature check* per repository, **migration `0013`**
+  (existing repositories start with `warn`). *Accept the older state* on a job
+  page resets the rollback state. `manifest.json` records the result in
+  `index_check.signatures`. Operations handbook 4.11.
+- Allowed signing keys per repository (**migration `0014`**, form field and YAML
+  `signing_keys`): like APT's `signed-by`, only the listed primary key
+  fingerprints may sign a repository's Release files; a Release signed only by
+  other keys of the keyring is a `signature` finding and always blocks. Empty
+  (all repositories after the upgrade) accepts any key and notes it in every job.
+  Changes are audited (`repo.signing_keys`). The Debian, Ubuntu and Docker presets
+  carry the vendors' current keys. Operations handbook 4.11 (key rotation).
+- Quarantine: a file whose size or SHA-256 differs from its index, or a Release
+  file with a bad signature or replaced after the check, now always blocks
+  (also in index check mode `warn`; *Export anyway* does not clear it). After a
+  sync the worker hashes the new and changed files, moves such files out of the
+  mirror into an incident (`files.tar`, `report.json`) below the new quarantine
+  mount and syncs again; if the upstream serves the same file wrong again, the
+  sync fails. An export that finds a wrong digest queues a sync. Page
+  *Quarantine* (report, audited downloads, *Mark investigated*), dashboard
+  card, event `quarantine` (report only across the diode by default), uploader
+  option `quarantine = "files"`, importer `status` lists delivered incidents,
+  Checkmk service *MirrorHub quarantine*. **Upgrade: create the quarantine
+  directory** (`HOST_QUARANTINE_DIR`, default `HOST_EXPORT_DIR/_quarantine`)
+  before `docker compose up`; new variables `MIRRORHUB_QUARANTINE_MAX_INCIDENT_MB`,
+  `_MAX_TOTAL_MB`, `_KEEP_DAYS`; smoke test now 9 checks. Operations handbook 4.12.
+- Index check: package files in `pool/` that no index references are reported as
+  a hint (job log, `manifest.json` `index_check.unreferenced`), never blocking.
+- Receiver: the importer web UI shows the sender's upstream signature result on
+  the export page; the `import_applied` event carries `release_date` (newest
+  verified upstream Release); the Checkmk import service gets metric
+  `release_age` with optional `release_age_warn_hours`/`release_age_crit_hours`.
 - Docker images: every build installs the pending Debian/Alpine security updates
   of the base image (`apt-get upgrade`, `apk upgrade`). The upgrade steps now use
   `docker compose build --pull`; the new handbook section 4.10 explains why cached

@@ -274,7 +274,8 @@ Renewing the certificate, replacing your CA, changing the host name:
 - **Export** (per export in the inbox): status (pending, applied, superseded),
   mode, base export and whether it fits the receiver state, creation time, file,
   payload and deletion counts, archive size and parts, signature present, sender
-  commit. Buttons: *Import this export* and *Dry run* when it fits; for a full
+  commit, the sender's upstream signature check (Release files per result, newest
+  verified Release date; the receiver does not verify upstream signatures). Buttons: *Import this export* and *Dry run* when it fits; for a full
   export over an existing state *Plan rebase (dry run)*.
 - **Import**, **Check tree**, **Adopt**, **Status** forms with the CLI options.
 - **Runs**: command line, live output (readable log lines, progress every 10 s),

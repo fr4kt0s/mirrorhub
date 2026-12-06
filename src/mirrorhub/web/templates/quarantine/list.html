@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Quarantine{% endblock %}
+{% block content %}
+<h1>Quarantine</h1>
+<p class="muted">Files that differed from what the repository's signed indices name, or Release files with a bad
+  signature, are moved out of the mirror into <code>{{ directory }}</code> and synced again; they are never exported.
+  By default only the report crosses the diode (event <code>quarantine</code>). Investigated incidents are removed after
+  {{ keep_days }} days, open ones never. Stored: {{ stored | bytes }} of {{ limit | bytes }}.</p>
+
+{% if incidents %}
+<table class="table stack">
+  <thead><tr><th>Incident</th><th>Repository</th><th>Created</th><th>Files</th><th>Archive</th><th>State</th></tr></thead>
+  <tbody>
+  {% for info in incidents %}
+    <tr>
+      <td data-label="Incident"><a href="/quarantine/{{ info.slug }}/{{ info.incident_id }}">{{ info.incident_id }}</a></td>
+      <td data-label="Repository">{{ info.slug }}</td>
+      <td data-label="Created">{{ info.created }}</td>
+      <td data-label="Files">{{ info.files | length }}</td>
+      <td data-label="Archive">{{ info.archive_bytes | bytes }}</td>
+      <td data-label="State">{% if info.open %}<span class="badge badge-failed">open</span>{% else %}<span class="badge badge-succeeded">investigated</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<section class="card"><p>No incidents. Nothing has failed the integrity check.</p></section>
+{% endif %}
+{% endblock %}

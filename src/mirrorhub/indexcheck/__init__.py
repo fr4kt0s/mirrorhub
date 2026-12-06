@@ -17,6 +17,7 @@ again afterwards). Standard library only, plus the ``zstd`` tool for .zst files.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -83,10 +84,20 @@ class Report:
         return f"{MESSAGE_PREFIX} {len(self.findings)} problem(s): {shown}{suffix}"
 
 
-def collect(inventory: Inventory, root: Path, progress: Progress | None = None) -> Plan:
-    """Read every known index in the inventory below root; return what they reference."""
+def collect(
+    inventory: Inventory,
+    root: Path,
+    progress: Progress | None = None,
+    verified: Mapping[str, str | None] | None = None,
+) -> Plan:
+    """Read every known index in the inventory below root; return what they reference.
+
+    ``verified``: APT Release paths → signed text (None: signature failed, not parsed),
+    from the sender's upstream signature check; the receiver reads Release files as
+    they are.
+    """
     plan = Plan()
-    apt.collect(inventory, root, plan, progress)
+    apt.collect(inventory, root, plan, progress, verified)
     arch.collect(inventory, root, plan, progress)
     return plan
 
