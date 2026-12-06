@@ -79,6 +79,14 @@ by this number.
   command still contains it fails its next sync with that reason: open the
   repository, remove the option from the command and save.
 
+### Upgrading
+
+- Create the quarantine directory (`HOST_QUARANTINE_DIR`, default
+  `HOST_EXPORT_DIR/_quarantine`) before `docker compose up`; migrations `0013` and
+  `0014` put every repository on *Upstream signature check* `warn` with empty
+  *Allowed signing keys*. Steps and the per-repository way back (`off`, empty key
+  list, index check `off`): operations handbook 2.1 and 4.11 *Going back*.
+
 ### Development
 
 - `scripts/vendor_htmx.sh` saves htmx only if its SHA-384 hash matches the pinned
