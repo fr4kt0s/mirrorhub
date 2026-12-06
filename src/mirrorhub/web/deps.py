@@ -13,9 +13,11 @@ from sqlmodel import Session
 
 from mirrorhub import archfilter, buildinfo, cronhelp
 from mirrorhub.db import get_engine
+from mirrorhub.export import quarantine
 from mirrorhub.models import Admin, AuthSession
 from mirrorhub.security import auth, csrf, validators
 from mirrorhub.services import gpg, scheduler
+from mirrorhub.settings import get_settings
 
 log = logging.getLogger("mirrorhub.security")
 
@@ -65,21 +67,88 @@ def _human_bytes(value: int | None) -> str:
 
 templates.env.filters["bytes"] = _human_bytes
 
-NAV: list[tuple[str, str]] = [
-    ("Dashboard", "/"),
-    ("Repositories", "/repos"),
-    ("Jobs", "/jobs"),
-    ("Exports", "/exports"),
-    ("Schedules", "/schedules"),
-    ("Storage", "/storage"),
-    ("Presets", "/presets"),
-    ("Keys", "/keys"),
-    ("Quarantine", "/quarantine"),
-    ("Config", "/config"),
-    ("Notifications", "/notifications"),
-    ("Settings", "/settings"),
-    ("Audit log", "/audit"),
-]
+
+@dataclass(frozen=True)
+class NavGroup:
+    """A collapsible group of the sidebar: key (remembered per browser), label, pages."""
+
+    key: str
+    label: str
+    pages: tuple[tuple[str, str], ...]
+
+
+# The sidebar: top-level pages, then collapsible groups. URLs never depend on the group.
+NAV_TOP: tuple[tuple[str, str], ...] = (("Dashboard", "/"),)
+NAV_GROUPS: tuple[NavGroup, ...] = (
+    NavGroup(
+        "mirrors",
+        "Mirrors",
+        (("Repositories", "/repos"), ("Presets", "/presets"), ("GPG keys", "/keys")),
+    ),
+    NavGroup(
+        "operations",
+        "Operations",
+        (
+            ("Jobs", "/jobs"),
+            ("Exports", "/exports"),
+            ("Schedules", "/schedules"),
+            ("Quarantine", "/quarantine"),
+            ("Storage", "/storage"),
+        ),
+    ),
+    NavGroup(
+        "administration",
+        "Administration",
+        (
+            ("Notifications", "/notifications"),
+            ("Settings", "/settings"),
+            ("Config", "/config"),
+            ("Audit log", "/audit"),
+        ),
+    ),
+)
+
+
+def nav_is_active(path: str, href: str) -> bool:
+    """Tell whether the page at path belongs to the sidebar entry href (sub-pages included)."""
+    return path == href or (href != "/" and path.startswith(href + "/"))
+
+
+def navigation(path: str) -> dict[str, Any]:
+    """Build the sidebar for the page at path: top entries and groups with active flags."""
+    top = [
+        {"label": label, "href": href, "active": nav_is_active(path, href)}
+        for label, href in NAV_TOP
+    ]
+    groups: list[dict[str, Any]] = []
+    for group in NAV_GROUPS:
+        pages = [
+            {"label": label, "href": href, "active": nav_is_active(path, href)}
+            for label, href in group.pages
+        ]
+        groups.append(
+            {
+                "key": group.key,
+                "label": group.label,
+                "pages": pages,
+                "active": any(page["active"] for page in pages),
+            }
+        )
+    return {"top": top, "groups": groups}
+
+
+def nav_hints() -> dict[str, str]:
+    """Return short notes for sidebar entries that need attention, keyed by href.
+
+    Called from base.html only (full pages, not htmx partials). Shown next to the
+    entry and on its group while the group is collapsed.
+    """
+    try:
+        incidents = quarantine.list_incidents(get_settings().quarantine_dir)
+    except OSError:
+        return {}
+    count = sum(1 for info in incidents if info.open)
+    return {"/quarantine": f"{count} open"} if count else {}
 
 
 @dataclass
@@ -221,7 +290,8 @@ def render(
     values: dict[str, Any] = {
         "csrf_token": csrf.make_token(secret),
         "user": getattr(request.state, "user", None),
-        "nav": NAV,
+        "nav": navigation(request.url.path),
+        "nav_hints": nav_hints,
         "version": buildinfo.describe(),
     }
     values.update(context or {})

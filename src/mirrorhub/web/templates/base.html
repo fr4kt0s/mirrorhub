@@ -16,9 +16,20 @@
 {% if user %}
   <aside class="sidebar">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>MirrorHub</a>
-    <nav aria-label="Main">
-      {% for label, href in nav %}
-        <a href="{{ href }}"{% if request.url.path == href or (href != "/" and request.url.path.startswith(href ~ "/")) %} class="active" aria-current="page"{% endif %}>{{ label }}</a>
+    {% set hints = nav_hints() %}
+    <button type="button" id="menu-toggle" class="btn btn-secondary menu-toggle" aria-controls="main-nav" aria-expanded="false" hidden>Menu{% if hints %} <span class="nav-hint">{{ hints.values() | first }}</span>{% endif %}</button>
+    <nav id="main-nav" aria-label="Main">
+      {% for item in nav.top %}
+        <a href="{{ item.href }}"{% if item.active %} class="active" aria-current="page"{% endif %}>{{ item.label }}</a>
+      {% endfor %}
+      {% for group in nav.groups %}
+        {% set group_hints = group.pages | map(attribute="href") | select("in", hints) | list %}
+        <details class="nav-group" data-remember="nav.{{ group.key }}" open{% if group.active %} data-force-open{% endif %}>
+          <summary>{{ group.label }}{% if group_hints %} <span class="nav-hint">{{ hints[group_hints[0]] }}</span>{% endif %}</summary>
+          {% for item in group.pages %}
+            <a href="{{ item.href }}"{% if item.active %} class="active" aria-current="page"{% endif %}>{{ item.label }}{% if item.href in hints %} <span class="nav-badge">{{ hints[item.href] }}</span>{% endif %}</a>
+          {% endfor %}
+        </details>
       {% endfor %}
     </nav>
     <div class="sidebar-foot">
