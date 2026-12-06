@@ -277,6 +277,25 @@ class ExportInfo:
         return str(value or "")
 
 
+def upstream_signatures(manifest: dict[str, Any]) -> str:
+    """Describe the sender's upstream signature check of an export (empty if none)."""
+    index_check = manifest.get("index_check")
+    result = index_check.get("signatures") if isinstance(index_check, dict) else None
+    if not isinstance(result, dict):
+        return ""
+    counts = result.get("counts")
+    parts = (
+        [f"{count} {status}" for status, count in sorted(counts.items())]
+        if isinstance(counts, dict)
+        else []
+    )
+    text = ", ".join(parts) or "no Release files"
+    newest = result.get("newest_date")
+    if isinstance(newest, str) and newest:
+        text += f"; newest Release {newest}"
+    return f"{text} (mode {result.get('mode')})"
+
+
 def export_info(config: Config, slug: str, export_id: str, state: RepoState) -> ExportInfo | None:
     """Describe an export in the inbox for the web UI; None if the id or directory is invalid."""
     if not SLUG_RE.fullmatch(slug) or not EXPORT_ID_RE.fullmatch(export_id):

@@ -13,7 +13,9 @@ Events (common fields: schema, event, time (UTC), source "importer", host, repo,
 importer_version):
 
     import_applied     export_id, export_mode, base_export_id, payload_count,
-                       deleted_count, duration_s, tree_verified (whole tree compared)
+                       deleted_count, duration_s, tree_verified (whole tree compared),
+                       release_date (newest upstream Release date the sender verified,
+                       null if not recorded)
     import_adopted     export_id, export_mode (adopt wrote a lost state file)
     import_superseded  export_id, superseded_by (skipped, a later export covers it)
     import_failed      export_id (if known), error, error_kind, exit_code

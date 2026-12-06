@@ -198,6 +198,7 @@ stay at their last state; remove them in the discovery (or list them in
 | `disk_alert_hours` | 24 | how long a `low_disk` event keeps the disk service WARN/CRIT |
 | `feed_warn_hours` | 0 (off) | WARN when no sender event arrived for this long |
 | `import_lag_warn_hours`, `import_lag_crit_hours` | 6, 24 (0 = off) | a published export not imported for this long |
+| `release_age_warn_hours`, `release_age_crit_hours` | 0, 0 (off) | the newest upstream Release the sender verified for the last imported export is older than this (metric `release_age` on the import service; needs the sender's signature check, operations handbook 4.11). Only for repositories whose upstream refreshes its Release files often, e.g. 72/168 for a `-security` suite; set per repository under `repos` |
 | `importer_run_warn_hours` | 0 (off) | WARN when the importer did not run for this long; about 2–3 × the import timer interval |
 | `tree_drift_state` | 1 | state for tree differences: 1 WARN, 2 CRIT |
 | `tree_check_warn_hours` | 0 (off) | WARN when no tree check (after an import or `check`) for this long |

@@ -211,7 +211,7 @@ events_keep_days = 30   # older files are deleted on the next run; 0 keeps all
 
 | Event | When | Fields (besides `schema`, `event`, `time`, `source`, `host`, `repo`, `importer_version`, `trigger`) |
 |---|---|---|
-| `import_applied` | an export was applied | `export_id`, `export_mode`, `base_export_id`, `payload_count`, `deleted_count`, `duration_s`, `tree_verified`, `repair` |
+| `import_applied` | an export was applied | `export_id`, `export_mode`, `base_export_id`, `payload_count`, `deleted_count`, `duration_s`, `tree_verified`, `repair`, `release_date` (newest upstream Release date the sender verified, `null` if the sender did not check signatures) |
 | `import_superseded` | an export was skipped as superseded | `export_id`, `superseded_by` |
 | `import_failed` | an import failed | `export_id` (if known), `error`, `error_kind`, `exit_code` |
 | `import_adopted` | `adopt` wrote a lost state file | `export_id`, `export_mode` |

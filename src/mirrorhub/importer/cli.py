@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from mirrorhub import buildinfo, indexcheck
 from mirrorhub.importer import events, permissions, progress, repair, tree, uiauth
@@ -367,14 +368,27 @@ def _print_drift(export_id: str, drift: list[str]) -> None:
         _print_differences(drift)
 
 
-def _base_of(path: Path) -> str | None:
-    """base_export_id from manifest.json, or None if it cannot be read."""
+def _manifest_of(path: Path) -> dict[str, Any]:
+    """manifest.json of an export directory, or {} if it cannot be read."""
     try:
         value = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
-    base = value.get("base_export_id") if isinstance(value, dict) else None
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _base_of(path: Path) -> str | None:
+    """base_export_id from manifest.json, or None if it cannot be read."""
+    base = _manifest_of(path).get("base_export_id")
     return base if isinstance(base, str) and base else None
+
+
+def _release_date_of(path: Path) -> str | None:
+    """Newest verified upstream Release date the sender recorded (None if not recorded)."""
+    index_check = _manifest_of(path).get("index_check")
+    signatures = index_check.get("signatures") if isinstance(index_check, dict) else None
+    value = signatures.get("newest_date") if isinstance(signatures, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
 def _jumped_by(path: Path, pending: list[Path], last: str | None) -> str | None:
@@ -421,6 +435,7 @@ def _emit_outcome(
         duration_s=round(time.monotonic() - started, 1),
         tree_verified=outcome.whole_tree_checked,
         repair=outcome.repair,
+        release_date=_release_date_of(path),
     )
     if outcome.whole_tree_checked:  # the post-check compared the whole tree
         _emit_tree_check(

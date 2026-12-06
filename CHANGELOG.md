@@ -34,6 +34,10 @@ by this number.
   (existing repositories start with `warn`). *Accept the older state* on a job
   page resets the rollback state. `manifest.json` records the result in
   `index_check.signatures`. Operations handbook 4.11.
+- Receiver: the importer web UI shows the sender's upstream signature result on
+  the export page; the `import_applied` event carries `release_date` (newest
+  verified upstream Release); the Checkmk import service gets metric
+  `release_age` with optional `release_age_warn_hours`/`release_age_crit_hours`.
 - Docker images: every build installs the pending Debian/Alpine security updates
   of the base image (`apt-get upgrade`, `apk upgrade`). The upgrade steps now use
   `docker compose build --pull`; the new handbook section 4.10 explains why cached
