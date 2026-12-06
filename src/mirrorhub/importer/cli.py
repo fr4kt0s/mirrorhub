@@ -845,6 +845,24 @@ def _warn_permissions(config: Config, slug: str, directories: list[Path]) -> Non
     )
 
 
+QUARANTINE_DIRNAME = "_quarantine"
+
+
+def quarantine_incidents(export_dir: Path) -> list[str]:
+    """Quarantine incidents the sender's uploader delivered into the inbox (slug/incident).
+
+    Only listed: the importer never reads, unpacks or applies anything below
+    ``_quarantine/`` (a slug never starts with ``_``, SLUG_RE). The files are evidence
+    of a failed integrity check; inspect them on an isolated system.
+    """
+    root = export_dir / QUARANTINE_DIRNAME
+    if not root.is_dir() or root.is_symlink():
+        return []
+    return sorted(
+        f"{done.parent.parent.name}/{done.parent.name}" for done in root.glob("*/*/.done")
+    )
+
+
 def _status(config: Config, slug: str | None) -> int:
     slugs = [slug] if slug else _state_slugs(config)
     for name in slugs:
@@ -853,6 +871,14 @@ def _status(config: Config, slug: str | None) -> int:
         print(
             f"{name}: last={state.last_export_id} "
             f"applied={len(state.history) - skipped} superseded={skipped}"
+        )
+    incidents = quarantine_incidents(config.export_dir)
+    if incidents and slug is None:
+        print(
+            f"quarantine: {len(incidents)} incident(s) in {config.export_dir / QUARANTINE_DIRNAME}"
+            " (files that failed the sender's integrity check; never imported): "
+            + ", ".join(incidents[:5])
+            + (" …" if len(incidents) > 5 else "")
         )
     return 0
 

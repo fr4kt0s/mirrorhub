@@ -29,6 +29,7 @@ def configured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Sett
     monkeypatch.setenv("MIRRORHUB_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("MIRRORHUB_EXPORT_DIR", str(tmp_path / "export"))
     monkeypatch.setenv("MIRRORHUB_GNUPG_DIR", str(tmp_path / "gnupg"))
+    monkeypatch.setenv("MIRRORHUB_QUARANTINE_DIR", str(tmp_path / "quarantine"))
     monkeypatch.setenv("MIRRORHUB_ADMIN_PASSWORD", PASSWORD)
     monkeypatch.setenv("MIRRORHUB_SECRET_KEY", "test-secret-key")
     monkeypatch.setenv("MIRRORHUB_GLOBAL_CONCURRENCY", "4")

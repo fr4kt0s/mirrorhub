@@ -63,6 +63,7 @@ NAV: list[tuple[str, str]] = [
     ("Storage", "/storage"),
     ("Presets", "/presets"),
     ("Keys", "/keys"),
+    ("Quarantine", "/quarantine"),
     ("Config", "/config"),
     ("Notifications", "/notifications"),
     ("Settings", "/settings"),

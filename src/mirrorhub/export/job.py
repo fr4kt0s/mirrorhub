@@ -19,7 +19,15 @@ from sqlmodel import Session, col, select
 from mirrorhub import __version__, buildinfo, indexcheck
 from mirrorhub.db import get_engine
 from mirrorhub.enums import IndexCheck, SignatureCheck
-from mirrorhub.export import manifest, metadata_store, pack, reconcile, repair, signatures
+from mirrorhub.export import (
+    manifest,
+    metadata_store,
+    pack,
+    quarantine,
+    reconcile,
+    repair,
+    signatures,
+)
 from mirrorhub.export.manifest import ExportError, Inventory, Pulse
 from mirrorhub.models import Export, Job, Repository
 from mirrorhub.services import audit
@@ -43,13 +51,21 @@ class IndexCheckFailed(ExportError):
     withhold "Export anyway".
     """
 
-    def __init__(self, report: indexcheck.Report, *, integrity: bool = False) -> None:
+    def __init__(
+        self,
+        report: indexcheck.Report,
+        *,
+        integrity: bool = False,
+        inventory: Inventory | None = None,
+    ) -> None:
         message = report.message()
         if integrity:
             message = f"{signatures.INTEGRITY_PREFIX}; {message}"
         super().__init__(message)
         self.report = report
         self.integrity = integrity
+        # the inventory the findings refer to (after a sync: for the quarantine)
+        self.inventory = inventory
 
 
 def write_findings(note: Note | None, report: indexcheck.Report, limit: int = LOG_LINES) -> None:
@@ -130,11 +146,13 @@ def check_sync(
     if snapshot is not None:
         inventory = manifest.load(snapshot)
     else:
+        # New and changed files are hashed (one read of what the sync changed; cached
+        # digests for the rest), so a wrong digest is found here and quarantined.
         pulse(None, "Inventory for the index check")
-        cache = manifest.load_hash_cache(hash_cache_path(settings, repo.slug))
-        inventory = manifest.snapshot(
-            root, pulse, cache, hash_files=False, threads=settings.inventory_threads
-        )
+        cache_path = hash_cache_path(settings, repo.slug)
+        cache = manifest.load_hash_cache(cache_path)
+        inventory = manifest.snapshot(root, pulse, cache, threads=settings.inventory_threads)
+        manifest.save_hash_cache(cache_path, cache)
     outcome, state = _signatures(settings, repo, job, signature_mode, inventory, root, pulse)
     plan = _collect(mode, outcome, inventory, root, pulse)
     report = indexcheck.evaluate(plan, inventory)
@@ -152,9 +170,58 @@ def check_sync(
     write_findings(note, report)
     blocks, integrity = signatures.blocking(report.findings, mode, signature_mode)
     if blocks:
-        raise IndexCheckFailed(report, integrity=integrity)
+        raise IndexCheckFailed(report, integrity=integrity, inventory=inventory)
     _save_signature_state(settings, repo, job, outcome, state)
     return report
+
+
+def quarantine_findings(
+    settings: Settings,
+    repo: Repository,
+    job: Job,
+    failure: IndexCheckFailed,
+    note: Note | None,
+) -> quarantine.Incident | None:
+    """Move the files an integrity failure after a sync names into quarantine.
+
+    Drops their hash cache entries, so the next inventory looks at the new download.
+    Returns the incident (None if no file had to be moved).
+    """
+    if not failure.integrity or failure.inventory is None:
+        return None
+    root = settings.data_dir / repo.slug
+    files = quarantine.candidates(failure.report.findings, failure.inventory)
+    incident = quarantine.isolate(
+        settings.quarantine_dir,
+        repo.slug,
+        job.id or 0,
+        job.attempt,
+        root,
+        files,
+        context={
+            "upstream": f"{repo.upstream_host}{repo.upstream_root}",
+            "tool": repo.tool,
+            "repository": repo.name,
+        },
+        max_incident_bytes=settings.quarantine_max_incident_mb * 1024 * 1024,
+        max_total_bytes=settings.quarantine_max_total_mb * 1024 * 1024,
+    )
+    if incident is None:
+        return None
+    cache_path = hash_cache_path(settings, repo.slug)
+    cache = manifest.load_hash_cache(cache_path)
+    for entry in incident.files:
+        cache.pop(entry["path"], None)
+    manifest.save_hash_cache(cache_path, cache)
+    if note is not None:
+        note(f"quarantine: {incident.summary()}")
+        for entry in incident.files:
+            note(f"  {entry['path']} ({entry['kind']}, sha256 {entry['sha256']})")
+    log.warning(
+        "files quarantined",
+        extra={"slug": repo.slug, "incident": incident.incident_id, "files": len(incident.files)},
+    )
+    return incident
 
 
 def _fsync_directory(path: Path) -> None:

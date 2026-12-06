@@ -210,6 +210,8 @@ def test_off_and_trees_without_release(signer: Signer, keyring: Path, tmp_path: 
         (["unsigned"], "block", "warn", (False, False)),
         (["stale"], "warn", "block", (True, False)),
         (["changed"], "off", "warn", (True, True)),
+        (["sha256"], "warn", "warn", (True, True)),
+        (["size"], "off", "off", (True, True)),
         ([], "block", "block", (False, False)),
     ],
 )

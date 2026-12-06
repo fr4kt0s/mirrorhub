@@ -87,12 +87,13 @@
 
 {% if signature_failure %}
 <section class="card">
-  <h2>Upstream signature check</h2>
-  <p>The upstream served Release files that fail the integrity check: a bad or unknown signature,
-    a Release dated before one already accepted (rollback), or a Release changed after it was checked
-    (all findings are in the log below). Nothing was exported, and "Export anyway" is not offered.
-    Check the upstream mirror (compare with another mirror, the key's fingerprint, the vendor's announcements),
-    switch to another mirror if needed, and sync again.</p>
+  <h2>Integrity check</h2>
+  <p>Files failed the integrity check: a Release with a bad signature, a Release dated before one already
+    accepted (rollback), a Release changed after it was checked, or a file whose size or SHA-256 differs from
+    what its index names (all findings are in the log below). Nothing was exported, and "Export anyway" is not
+    offered. After a sync, such files were moved into the <a href="/quarantine">quarantine</a> and the sync is
+    retried; after an export, a sync was queued that does so. Check the upstream mirror (another mirror, the
+    key's fingerprint, the vendor's announcements) and switch to another mirror if needed.</p>
   {% if signature_failure.rollback %}
   <p>If the older state is expected (for example after switching to a mirror that lags behind), accept it:
     the next run records the dates it finds instead of the newer ones accepted before.</p>

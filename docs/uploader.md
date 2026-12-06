@@ -117,6 +117,27 @@ written (a few KB, usually a fraction of a second). A receiver that cannot
 tolerate that should only pick up event files that have not changed for a few
 seconds.
 
+## Quarantine incidents
+
+The sender moves files that fail its integrity check into incidents below
+`_quarantine/<slug>/<incident>/` (operations handbook 4.12). By default
+(`quarantine = "report"`) the uploader leaves them alone: the report reaches
+the receiver as event `quarantine` in `_events/`, the files stay on the sender
+for the investigation. With
+
+```toml
+quarantine = "files"
+# quarantine_dir = "/mnt/repository/export/_quarantine"   # default: <source_dir>/_quarantine
+```
+
+it also uploads each complete incident (`.done` present) to
+`_quarantine/<slug>/<incident>/` on the target: `files.tar`, `report.json`,
+`report.json.sha256`, then `.done`. An incident is uploaded again when its
+report changes (a later attempt of the same sync added files). Nothing is moved
+or deleted on the sender. The importer never imports anything from
+`_quarantine/`; `importer status` lists what arrived. The files are evidence of
+a possibly tampered upstream: open them only on an isolated system.
+
 ## After the upload
 
 `<state_dir>/exports/<slug>/<export-id>.json` records each uploaded export

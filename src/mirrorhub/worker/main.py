@@ -13,7 +13,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import FrameType
 from typing import TextIO
@@ -21,9 +21,9 @@ from typing import TextIO
 from sqlmodel import Session
 
 from mirrorhub.db import get_engine, immediate_session, wait_for_schema
-from mirrorhub.enums import Tool
+from mirrorhub.enums import NotifyEvent, Tool
 from mirrorhub.export import job as export_engine
-from mirrorhub.export import rehash
+from mirrorhub.export import quarantine, rehash, signatures
 from mirrorhub.export.manifest import ExportError
 from mirrorhub.healthcheck import WORKER_ALIVE_FILE
 from mirrorhub.logging_conf import configure_logging
@@ -32,7 +32,8 @@ from mirrorhub.queue import claim
 from mirrorhub.queue import retry as retry_policy
 from mirrorhub.queue.claim import ClaimedJob
 from mirrorhub.security.validators import validate_slug
-from mirrorhub.services import audit, export_jobs, logs
+from mirrorhub.services import audit, export_jobs, logs, notify
+from mirrorhub.services import jobs as jobsvc
 from mirrorhub.settings import Settings, get_settings
 from mirrorhub.sync.adapters import (
     DebmirrorAdapter,
@@ -347,6 +348,109 @@ def _sync_index_check(
     return f"sync succeeded; index check (warn): {report.message()}"
 
 
+def _quarantine(
+    job: Job,
+    repo: Repository,
+    settings: Settings,
+    failure: export_engine.IndexCheckFailed,
+    log_path: Path,
+) -> quarantine.Incident | None:
+    """Quarantine the files of an integrity failure after a sync; notify (event quarantine).
+
+    A failure to quarantine is logged and does not stop the retry: the files then stay
+    in the tree, and the next check finds them again.
+    """
+    try:
+        with log_path.open("a", encoding="utf-8") as handle:
+            incident = export_engine.quarantine_findings(
+                settings, repo, job, failure, _log_writer(handle)
+            )
+    except OSError:
+        log.exception("quarantine failed", extra={"job_id": job.id, "slug": repo.slug})
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write("# quarantine failed; see the worker log\n")
+        return None
+    if incident is None:
+        return None
+    try:
+        with Session(get_engine()) as db:
+            notify.enqueue(
+                db,
+                NotifyEvent.QUARANTINE.value,
+                title=f"Files quarantined: {repo.slug}",
+                message=f"{incident.summary()} (job {job.id}, attempt {job.attempt}).",
+                repo_id=repo.id,
+                job_id=job.id,
+                meta={
+                    "time": utcnow().replace(tzinfo=UTC).isoformat(),
+                    "repo": repo.slug,
+                    "job_id": job.id,
+                    "state": "open",
+                    "incident": incident.incident_id,
+                    "attempt": job.attempt,
+                    "repeated": incident.repeated,
+                    "files": [
+                        {
+                            key: entry[key]
+                            for key in ("path", "kind", "source", "size", "sha256", "stored")
+                        }
+                        for entry in incident.files
+                    ],
+                },
+            )
+    except Exception:
+        log.exception("quarantine notification failed", extra={"job_id": job.id})
+    return incident
+
+
+def _quarantine_repeated(
+    claimed: ClaimedJob, worker_id: str, incident: quarantine.Incident, log_path: Path
+) -> None:
+    """Fail the sync: the upstream served the same files wrong again (no more retries)."""
+    first = ", ".join(incident.repeated[:3])
+    more = len(incident.repeated) - 3
+    summary = (
+        f"{signatures.INTEGRITY_PREFIX}; the upstream serves {len(incident.repeated)} "
+        f"file(s) again that do not match their signed index ({first}"
+        + (f", … and {more} more" if more > 0 else "")
+        + f"): use another mirror and inspect quarantine incident {incident.incident_id}"
+    )
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(f"# {summary}\n")
+    log.warning("upstream serves quarantined files again", extra={"job_id": claimed.id})
+    finish(claimed.id, worker_id, status="failed", exit_code=None, summary=summary)
+
+
+def _sync_after_integrity_failure(
+    job: Job, repo: Repository, failure: export_engine.IndexCheckFailed, log_path: Path
+) -> None:
+    """Queue a sync after an export found files that differ from their index.
+
+    The export worker reads the mirror only; the sync's check finds the same files
+    (their digests are in the hash cache now) and quarantines them.
+    """
+    if not failure.integrity or not any(
+        finding.kind in quarantine.QUARANTINE_KINDS for finding in failure.report.findings
+    ):
+        return
+    try:
+        with Session(get_engine()) as db:
+            current = db.get(Repository, repo.id)
+            if current is None or jobsvc.find_active(db, repo.id or 0, "sync") is not None:
+                return
+            queued = jobsvc.enqueue(
+                db,
+                current,
+                params={"after_integrity_failure": job.id},
+                requested_by="worker",
+            )
+    except Exception:
+        log.exception("could not queue a sync after the integrity failure")
+        return
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(f"# sync {queued.id} queued: its check quarantines the files\n")
+
+
 def _index_retry(
     claimed: ClaimedJob, worker_id: str, repo: Repository, summary: str, log_path: Path
 ) -> None:
@@ -360,7 +464,7 @@ def _index_retry(
     delay = retry_policy.backoff_seconds(policy, claimed.attempt) if retry else None
     with log_path.open("a", encoding="utf-8") as handle:
         handle.write(
-            "# index check failed (mode block); "
+            "# index or signature check failed; "
             + (f"syncing again in {delay} s\n" if retry else "no attempts left\n")
         )
     log.warning(
@@ -655,6 +759,10 @@ def _execute(
                         if snapshot_path is not None:
                             with contextlib.suppress(OSError):
                                 snapshot_path.unlink()
+                        incident = _quarantine(job, repo, settings, exc, log_path)
+                        if incident is not None and incident.repeated:
+                            _quarantine_repeated(claimed, worker_id, incident, log_path)
+                            return
                         _index_retry(claimed, worker_id, repo, str(exc), log_path)
                         return
 
@@ -705,6 +813,8 @@ def _execute(
                     exit_code=None,
                     summary=str(exc),
                 )
+                if job.type == "export":
+                    _sync_after_integrity_failure(job, repo, exc, log_path)
             except (SyncConfigurationError, builders.BuildError) as exc:
                 # The repository configuration cannot produce a runnable plan. Retrying
                 # cannot help, and the operator needs the reason, not a generic message.

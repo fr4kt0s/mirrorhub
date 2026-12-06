@@ -17,6 +17,13 @@
     <p class="muted">{{ usage.path }}</p>
     <a href="/storage">Details</a>
   </article>
+  {% if quarantine_open %}
+  <article class="card">
+    <h2>Quarantine</h2>
+    <p><span class="badge badge-failed">{{ quarantine_open }} open</span> incident(s): files failed the integrity check and were taken out of the mirror.</p>
+    <a href="/quarantine">Investigate</a>
+  </article>
+  {% endif %}
 </section>
 
 <section class="card">

@@ -17,6 +17,7 @@ This script reads both and prints Checkmk local-check lines:
     MirrorHub import <repo>   last import result; published exports not imported yet
     MirrorHub tree <repo>     receiver tree vs. files.json (importer tree checks)
     MirrorHub importer        importer event files and the last import run
+    MirrorHub quarantine      sender quarantine incidents not yet marked investigated
 
 Step-by-step setup: docs/checkmk.md in the MirrorHub repository.
 
@@ -246,6 +247,20 @@ def merge_event(state: dict[str, Any], event: dict[str, Any]) -> None:
             state["disk"] = record
         return
 
+    if kind == "quarantine":
+        key = f"{event.get('repo')}/{event.get('incident')}"
+        record = _keep(event, when, "repo", "incident", "state", "repeated", "job_id")
+        files = event.get("files")
+        if isinstance(files, list):
+            record["files"] = len(files)
+        incidents = state.setdefault("quarantine", {})
+        if _newer(incidents.get(key), record):
+            previous = incidents.get(key) or {}
+            if "files" not in record and "files" in previous:
+                record["files"] = previous["files"]
+            incidents[key] = record
+        return
+
     repo = event.get("repo")
     if not isinstance(repo, str) or not repo:
         return
@@ -443,6 +458,32 @@ def disk_result(state: dict[str, Any], config: dict[str, Any], now: datetime) ->
         f"{_human(age)} ago",
         metrics,
     )
+
+
+def quarantine_result(state: dict[str, Any], now: datetime) -> Result | None:
+    """Sender quarantine incidents: WARN while open, CRIT if a file was served wrong again.
+
+    None until a quarantine event arrived (rule for event "quarantine" on the sender's
+    file channel).
+    """
+    incidents = state.get("quarantine")
+    if not incidents:
+        return None
+    open_ = {key: rec for key, rec in incidents.items() if rec.get("state") != "investigated"}
+    metrics = [f"quarantine_open={len(open_)}"]
+    if not open_:
+        return Result(OK, "MirrorHub quarantine", "No open quarantine incident", metrics)
+    repeated = [key for key, rec in open_.items() if rec.get("repeated")]
+    newest = max(open_.items(), key=lambda item: str(item[1].get("time", "")))
+    text = (
+        f"{len(open_)} open quarantine incident(s), newest {newest[0]} "
+        f"({newest[1].get('files', '?')} file(s), {_ago(newest[1], now)}); investigate on "
+        "the sender (Quarantine page)"
+    )
+    if repeated:
+        text += f"; served wrong again: {', '.join(sorted(repeated))}"
+        return Result(CRIT, "MirrorHub quarantine", text, metrics)
+    return Result(WARN, "MirrorHub quarantine", text, metrics)
 
 
 def feed_result(
@@ -717,6 +758,9 @@ def run(config: dict[str, Any], now: datetime | None = None) -> list[Result]:
     disk = disk_result(state, config, now)
     if disk is not None:
         results.append(disk)
+    quarantined = quarantine_result(state, now)
+    if quarantined is not None:
+        results.append(quarantined)
     for repo, entry in sorted(state.get("repos", {}).items()):
         if repo in ignored:
             continue

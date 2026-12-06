@@ -27,9 +27,18 @@ from sqlmodel import Session, col, select
 
 from mirrorhub.db import get_engine
 from mirrorhub.enums import Trigger
+from mirrorhub.export import quarantine
 from mirrorhub.models import Repository, Schedule, utcnow
 from mirrorhub.security import auth
-from mirrorhub.services import appsettings, export_jobs, logs, notify, security_keys, storage
+from mirrorhub.services import (
+    appsettings,
+    audit,
+    export_jobs,
+    logs,
+    notify,
+    security_keys,
+    storage,
+)
 from mirrorhub.services import jobs as jobsvc
 from mirrorhub.settings import get_settings
 
@@ -244,6 +253,22 @@ def tick() -> dict[str, int]:
             summary["event_files_removed"] = notify.purge_event_files(db, get_settings())
         except OSError:
             log.exception("event file cleanup failed")
+        try:
+            settings = get_settings()
+            removed_incidents = quarantine.purge(
+                settings.quarantine_dir, settings.quarantine_keep_days, datetime.now(UTC)
+            )
+            summary["quarantine_removed"] = len(removed_incidents)
+            for incident in removed_incidents:
+                audit.record(
+                    db,
+                    actor="scheduler",
+                    action="quarantine.removed",
+                    target_type="quarantine",
+                    target_id=incident,
+                )
+        except OSError:
+            log.exception("quarantine cleanup failed")
         try:
             summary["disk_alerts"] = len(notify.check_disk(db, storage.mount_usage()))
         except Exception:

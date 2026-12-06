@@ -7,10 +7,12 @@ hash chain Release → Packages → pool starts at a signature.
 
 Findings (``indexcheck.Finding``) are of two classes:
 
-- integrity (``signature``, ``rollback``, ``changed``): a bad signature, a revoked or
-  not allowed key, an old state served again, or a Release replaced after the check.
-  They block whenever the check is on, also in mode warn, and "Export anyway" does not
-  clear them.
+- integrity (``signature``, ``rollback``, ``changed``, and the index check's ``sha256``
+  and ``size``): a bad signature, a revoked or not allowed key, an old state served
+  again, a Release replaced after the check, or a file that differs from what its
+  index names. They block in every mode (the signature kinds unless the signature
+  check is off), "Export anyway" does not clear them, and the sync worker quarantines
+  the files (mirrorhub.export.quarantine).
 - setup (``unverified``: key not in the keyring or expired; ``unsigned``, ``expired``,
   ``stale``, ``unlisted``): block only in mode block, so keys can be imported and
   upstreams looked at while the check runs in warn.
@@ -35,10 +37,10 @@ from mirrorhub.indexcheck.common import Finding, Inventory
 from mirrorhub.upstreamsig import ReleaseResult, Status, verify_release
 
 SETUP_KINDS = frozenset({"unverified", "unsigned", "expired", "stale", "unlisted"})
-INTEGRITY_KINDS = frozenset({"signature", "rollback", "changed"})
-SIGNATURE_KINDS = SETUP_KINDS | INTEGRITY_KINDS
+INTEGRITY_KINDS = frozenset({"signature", "rollback", "changed", "sha256", "size"})
+SIGNATURE_KINDS = SETUP_KINDS | frozenset({"signature", "rollback", "changed"})
 # Start of the job summary when an integrity finding blocked (no "Export anyway").
-INTEGRITY_PREFIX = "upstream signature check failed"
+INTEGRITY_PREFIX = "integrity check failed"
 # A Release dated further ahead than this is reported (clock skew on either side).
 FUTURE_TOLERANCE = timedelta(days=1)
 
@@ -192,8 +194,9 @@ def blocking(
 ) -> tuple[bool, bool]:
     """Return (blocks, integrity) for a combined index and signature report.
 
-    Integrity findings always block; setup findings block in signature mode block;
-    the index check's own findings block in index mode block.
+    Integrity findings (also wrong sizes and digests) always block; setup findings
+    block in signature mode block; the index check's other findings (missing,
+    unparsable, unsafe) block in index mode block.
     """
     integrity = setup = index = False
     for finding in findings:

@@ -34,6 +34,20 @@ by this number.
   (existing repositories start with `warn`). *Accept the older state* on a job
   page resets the rollback state. `manifest.json` records the result in
   `index_check.signatures`. Operations handbook 4.11.
+- Quarantine: a file whose size or SHA-256 differs from its index, or a Release
+  file with a bad signature or replaced after the check, now always blocks
+  (also in index check mode `warn`; *Export anyway* does not clear it). After a
+  sync the worker hashes the new and changed files, moves such files out of the
+  mirror into an incident (`files.tar`, `report.json`) below the new quarantine
+  mount and syncs again; if the upstream serves the same file wrong again, the
+  sync fails. An export that finds a wrong digest queues a sync. Page
+  *Quarantine* (report, audited downloads, *Mark investigated*), dashboard
+  card, event `quarantine` (report only across the diode by default), uploader
+  option `quarantine = "files"`, importer `status` lists delivered incidents,
+  Checkmk service *MirrorHub quarantine*. **Upgrade: create the quarantine
+  directory** (`HOST_QUARANTINE_DIR`, default `HOST_EXPORT_DIR/_quarantine`)
+  before `docker compose up`; new variables `MIRRORHUB_QUARANTINE_MAX_INCIDENT_MB`,
+  `_MAX_TOTAL_MB`, `_KEEP_DAYS`; smoke test now 9 checks. Operations handbook 4.12.
 - Receiver: the importer web UI shows the sender's upstream signature result on
   the export page; the `import_applied` event carries `release_date` (newest
   verified upstream Release); the Checkmk import service gets metric

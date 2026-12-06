@@ -31,8 +31,11 @@ KNOWN_KEYS = frozenset(
         "events_after_upload",
         "slugs",
         "target",
+        "quarantine",
+        "quarantine_dir",
     }
 )
+QUARANTINE_MODES = ("report", "files")
 TARGET_KEYS = {
     "ftp": frozenset(
         {
@@ -100,6 +103,12 @@ class Config:
     events: bool = True
     events_after_upload: str = "keep"
     slugs: tuple[str, ...] = ()
+    # Quarantine incidents (files that failed the sender's integrity check): "report"
+    # leaves them on the sender (the report travels as event "quarantine"); "files"
+    # also uploads the incidents (files.tar, report.json) to _quarantine/ on the target.
+    quarantine: str = "report"
+    # Where the incidents are; None: <source_dir>/_quarantine (Compose default).
+    quarantine_dir: Path | None = None
 
 
 def _path(base: Path, value: Any, key: str) -> Path:
@@ -240,6 +249,12 @@ def load_config(path: Path) -> Config:
         events=_bool(raw, "events", True),
         events_after_upload=_choice(raw, "events_after_upload", "keep", ("keep", "delete")),
         slugs=tuple(slugs),
+        quarantine=_choice(raw, "quarantine", "report", QUARANTINE_MODES),
+        quarantine_dir=(
+            _path(base, raw["quarantine_dir"], "quarantine_dir")
+            if "quarantine_dir" in raw
+            else None
+        ),
     )
     state = config.state_dir.resolve()
     source = config.source_dir.resolve()

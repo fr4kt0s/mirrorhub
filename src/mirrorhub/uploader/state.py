@@ -3,6 +3,7 @@
 <state_dir>/uploader.lock
 <state_dir>/exports/<slug>/<export-id>.json   one per uploaded export
 <state_dir>/events/<name>                     one per uploaded event file
+<state_dir>/quarantine/<slug>/<incident>      digest of the report.json uploaded last
 """
 
 from __future__ import annotations
@@ -77,6 +78,18 @@ class State:
             except (OSError, ValueError):
                 continue
         return sorted(records, key=lambda record: str(record.get("uploaded_at", "")))
+
+    def quarantine_uploaded(self, slug: str, incident: str) -> str:
+        """Return the report digest of the incident's last upload ("" if never)."""
+        try:
+            marker = self.root / "quarantine" / slug / incident
+            return marker.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+
+    def mark_quarantine(self, slug: str, incident: str, report_digest: str) -> None:
+        """Record an uploaded incident (uploaded again when its report changes)."""
+        _write(self.root / "quarantine" / slug / incident, report_digest + "\n")
 
     def event_uploaded(self, name: str) -> bool:
         """Return True if the event file was uploaded before."""

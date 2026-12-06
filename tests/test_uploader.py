@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import subprocess
@@ -511,3 +512,67 @@ def test_build_and_run_zipapp(tmp_path: Path, remote: tuple[FtpServer, Path]) ->
     assert f"debian/{FULL}/.done" in tree(inbox)
     status = run("status")
     assert f"uploaded  debian/{FULL}" in status.stdout
+
+
+# -- quarantine ------------------------------------------------------------------------
+
+
+def _incident(source: Path, report: bytes = b'{"files": []}\n') -> Path:
+    directory = source / "_quarantine" / "ubuntu" / "20261206T120000Z-job7"
+    directory.mkdir(parents=True)
+    (directory / "files.tar").write_bytes(b"tar" * 100)
+    (directory / "report.json").write_bytes(report)
+    digest = hashlib.sha256(report).hexdigest()
+    (directory / "report.json.sha256").write_text(f"{digest}  report.json\n")
+    (directory / "state.json").write_text('{"state": "open"}\n')
+    (directory / ".done").write_text("")
+    return directory
+
+
+def test_quarantine_stays_on_the_sender_by_default(
+    tmp_path: Path, remote: tuple[FtpServer, Path]
+) -> None:
+    server, inbox = remote
+    config = ftp_config(tmp_path, server)
+    _incident(config.source_dir)
+    result = Uploader(config, clock=lambda: LATER).run_pass()
+    assert result.failures == []
+    assert not (inbox / "_quarantine").exists()
+
+
+def test_quarantine_files_are_uploaded_when_enabled(
+    tmp_path: Path, remote: tuple[FtpServer, Path]
+) -> None:
+    server, inbox = remote
+    config = ftp_config(tmp_path, server, quarantine="files")
+    incident = _incident(config.source_dir)
+    result = Uploader(config, clock=lambda: LATER).run_pass()
+    assert result.failures == []
+    remote_dir = inbox / "_quarantine" / "ubuntu" / incident.name
+    assert tree(remote_dir) == {"files.tar", "report.json", "report.json.sha256", ".done"}
+    stores = [line for line in server.log if line.startswith("STOR")]
+    assert stores[-1].endswith(".done")  # last
+
+    # Uploaded once; again only when the report changes (a later attempt added files).
+    before = len(server.log)
+    Uploader(config, clock=lambda: LATER).run_pass()
+    assert not any(line.startswith("STOR") for line in server.log[before:])
+    new_report = b'{"files": [1]}\n'
+    (incident / "report.json").write_bytes(new_report)
+    digest = hashlib.sha256(new_report).hexdigest()
+    (incident / "report.json.sha256").write_text(f"{digest}  report.json\n")
+    Uploader(config, clock=lambda: LATER).run_pass()
+    assert (remote_dir / "report.json").read_bytes() == new_report
+
+
+def test_quarantine_config(tmp_path: Path) -> None:
+    text = (
+        'source_dir = "drop"\nstate_dir = "state"\nquarantine = "files"\n'
+        'quarantine_dir = "/srv/q"\n[target]\ntype = "directory"\npath = "out"\n'
+    )
+    config = load_config(write_config(tmp_path / "u.toml", text))
+    assert config.quarantine == "files"
+    assert config.quarantine_dir == Path("/srv/q")
+    bad = write_config(tmp_path / "bad.toml", text.replace('"files"', '"all"'))
+    with pytest.raises(ConfigError, match="quarantine"):
+        load_config(bad)

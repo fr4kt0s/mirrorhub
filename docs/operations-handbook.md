@@ -40,6 +40,7 @@ Run all commands in the project directory on the Docker host.
    | `PUID`, `PGID` | non-root IDs of all containers; must be able to write the NFS directories |
    | `HOST_DATA_DIR` | mirror tree on the host (`/data` in the container) |
    | `HOST_EXPORT_DIR` | drop folder on the host (`/export` in the container) |
+   | `HOST_QUARANTINE_DIR` | optional; quarantine on the host (`/quarantine` in the container), default `HOST_EXPORT_DIR/_quarantine`; **must exist** (4.12) |
    | `MIRRORHUB_HOSTNAME` | name clients use to open the web interface |
    | `HTTPS_PORT` | published port (default 8443) |
    | `MIRRORHUB_PUBLIC_ORIGIN` | exactly `https://<MIRRORHUB_HOSTNAME>:<HTTPS_PORT>`, otherwise every login fails with 403 |
@@ -72,7 +73,7 @@ Run all commands in the project directory on the Docker host.
 6. Export the CA certificate and install it on the clients: `make root-cert`
 7. Open `MIRRORHUB_PUBLIC_ORIGIN` in the browser and log in.
 8. On the *Keys* page, import the archive keys, then create the first repository.
-9. Smoke test (8/8 expected):
+9. Smoke test (9/9 expected):
 
    ```sh
    MIRRORHUB_URL=https://<MIRRORHUB_HOSTNAME>:<HTTPS_PORT> sh scripts/smoke_test.sh
@@ -300,7 +301,7 @@ The practical tests 3.1–3.4 and 3.6–3.8 are referenced here, not repeated. T
 
 - [ ] **A1** (P1) `docker compose ps` → all services `healthy`, `init-volumes` `exited (0)`.
 - [ ] **A2** (P1) Database revision (1.1 step 5) → `0013`.
-- [ ] **A3** (P1) Smoke test → 8/8.
+- [ ] **A3** (P1) Smoke test → 9/9.
 - [ ] **A4** (P1) Commit in the footer and in `web`, `worker` and `worker-export` equals `git rev-parse --short=12 HEAD`:
   `for s in web worker worker-export; do docker compose exec $s python -c "from mirrorhub import buildinfo; print('$s', buildinfo.describe())"; done`
 - [ ] **A5** (P1) CA certificate (`make root-cert`) installed on a client → browser opens the interface without a certificate warning.
@@ -547,10 +548,16 @@ Repair export (#43)
 - [ ] **L1** (P1) After the upgrade (revision `0013`): every repository shows *Upstream signature check* `warn`; new repositories and presets `block` (4.11).
 - [ ] **L2** (P1) Per APT repository (debmirror, ftpsync, wget): sync with chained export → `manifest.json` `index_check.signatures.counts` only `ok`, each Release with the expected fingerprint; job log without `unverified`/`unsigned` lines; then set the repository to `block` (4.11).
 - [ ] **L3** (P2) [test system] Repository whose key is missing from the keyring, mode `block` → sync and export refused with `unverified: … key not in the keyring (<fingerprint>)`; *Export anyway* publishes with `kinds` `unverified` 1.
-- [ ] **L4** (P1) [test system] One character of an `InRelease` changed on the sender, mode `warn` → sync requeued, then `failed` with `upstream signature check failed; … signature: … bad signature`; no *Export anyway* on the job page; export refused the same way.
+- [ ] **L4** (P1) [test system] One character of an `InRelease` changed on the sender, mode `warn` → sync requeued, then `failed` with `integrity check failed; … signature: … bad signature`; no *Export anyway* on the job page; export refused the same way.
 - [ ] **L5** (P2) [test system] Rollback: `<state>/signatures/<slug>.json` edited to a later date → export `failed` with `rollback: …`; *Accept the older state* on the job page → audit `repo.signature_state_reset`, next export `succeeded`.
 - [ ] **L6** (P2) `max_release_age_days` 2 on a repository whose Release files change several times a day → no finding; on a frozen suite → `stale` (`warn`: in the summary).
 - [ ] **L7** (P3) wget APT mirror with an index file the signed Release does not list (e.g. a filter keeps an old `binary-<arch>/Packages`) → `unlisted` finding.
+- [ ] **Q1** (P1) After the upgrade: quarantine directory created (4.12), smoke test 9/9 (*quarantine writable*), page *Quarantine* empty.
+- [ ] **Q2** (P1) [test system] One package file overwritten with the same size on the sender (`docker compose exec worker sh -c 'printf X | dd of=/data/<slug>/<pool path> bs=1 seek=100 conv=notrunc'`), sync → job requeued with `integrity check failed; … sha256: …`, file gone from `/data`, incident on the *Quarantine* page with the file and its SHA-256; next attempt downloads it again and succeeds.
+- [ ] **Q3** (P2) [test system] Same, but the file is overwritten again after each download (or a test upstream serving a wrong file) → sync `failed` with "the upstream serves 1 file(s) again"; incident lists attempts 1 and 2.
+- [ ] **Q4** (P2) [test system] Export after overwriting a file (no sync in between) → export `failed` with `integrity check failed`, a sync is queued (`after_integrity_failure`), that sync quarantines the file.
+- [ ] **Q5** (P2) Rule `quarantine` on the file channel → event file in `_events/` with `state` `open`; *Mark investigated* → second event with `investigated`; receiver Checkmk service *MirrorHub quarantine* WARN, then OK.
+- [ ] **Q6** (P3) Uploader with `quarantine = "files"` → `_quarantine/<slug>/<incident>/` on the target, `.done` last; importer `status` lists it, nothing is imported from it.
 
 ### 3.6 User and permissions (receiver, PR #63)
 
@@ -611,7 +618,7 @@ Do not import another export of the repository between steps 1 and 4 (exit 5: ba
 After a sync and before every export, the sender checks that every file the APT indices (Release, Packages, Sources, by-hash) and Arch databases (`*.db`, package signatures) name is present with its size and SHA-256 (export contract, "Repository index check"). The repository setting *Index check before publishing* is `block` after the upgrade:
 
 - **block**: a sync that leaves an inconsistent tree is synced again while its retry policy has attempts left, then fails; no export is chained. An export is refused without retry. Summary and job log list the findings; the job page offers *Export anyway* (one export with `warn`).
-- **warn**: sync and export succeed; findings in the job log, the summary and `manifest.json` (`index_check`). For repositories that are inconsistent on purpose, e.g. wget mirrors whose filter drops source packages or parts of `pool/` but keeps the indices that name them.
+- **warn**: sync and export succeed; findings in the job log, the summary and `manifest.json` (`index_check`). For repositories that are inconsistent on purpose, e.g. wget mirrors whose filter drops source packages or parts of `pool/` but keeps the indices that name them. A file with another size or SHA-256 than its index names blocks in both modes and is quarantined (4.12); `warn` covers missing files and unreadable indices.
 - **off**: no index is read.
 
 Receiver: `check --index` and `import --index` run the same check on the last applied inventory; exit 12 when the tree matches but the indices do not (an export the sender published with `warn` or *Export anyway*). Findings: `<reports>/<slug>/index.txt`, event `index_check`, importer web UI (*Check indices*, report page), Checkmk tree service.
@@ -1020,6 +1027,7 @@ Findings and what blocks:
 | `signature` | bad signature, revoked key, or no usable signature | always (also in `warn`, no *Export anyway*) |
 | `rollback` | a Release dated before the newest one already accepted for the same path | always |
 | `changed` | a Release file was replaced between the check and packing | always |
+| `sha256`, `size` (index check) | a file differs from what its index names | always, whatever the index check mode; the sync worker quarantines the file (4.12) |
 | `unverified` | key not in the keyring, keyring missing, or signed with an expired key | in `block` |
 | `unsigned` | `Release` without `Release.gpg` | in `block` |
 | `expired` | `Valid-Until` has passed | in `block` |
@@ -1043,7 +1051,39 @@ The note "no signing keys chosen for this repository, any key in the keyring is 
 
 The rollback state is `<state>/signatures/<slug>.json` (newest accepted `Date` per Release path, written after a run nothing blocked). A rollback after a deliberate switch to a mirror that lags behind: *Accept the older state* on the page of the failed job (audit `repo.signature_state_reset`), then sync or export again.
 
-When a job fails with `upstream signature check failed`: do not work around it. Compare the Release file with another mirror and the vendor's checksums, check the key's fingerprint, read the vendor's announcements (key rotation), switch the upstream mirror if needed and sync again. A key rotation shows as `unverified` (new key not in the keyring) or `signature` (old key revoked): import the new key after checking its fingerprint.
+When a job fails with `integrity check failed`: do not work around it. Compare the Release file with another mirror and the vendor's checksums, check the key's fingerprint, read the vendor's announcements (key rotation), switch the upstream mirror if needed and sync again. A key rotation shows as `unverified` (new key not in the keyring) or `signature` (old key revoked): import the new key after checking its fingerprint.
+
+### 4.12 Quarantine (sender)
+
+A file that differs from what the repository's indices name (`sha256`, `size`), a Release file with a bad signature (`signature`) or one replaced after the check (`changed`) may have been tampered with. It never stays in the mirror and is never exported:
+
+1. After a sync, the worker hashes the new and changed files (one read of what the sync changed; the rest comes from the hash cache) and runs the signature and index checks.
+2. Each such file is moved out of the mirror into an incident `HOST_QUARANTINE_DIR/<slug>/<UTC>-job<id>/` (`files.tar` with the files as `attempt<n>/<path>`, `report.json` with path, finding, size and SHA-256 found, `report.json.sha256`, `.done`) and the sync is queued again. Since the file is gone, every tool downloads it again (rsync and ftpsync compare only size and mtime).
+3. If the same file is wrong again after the new download, the upstream serves it that way: the sync **fails** ("the upstream serves N file(s) again … use another mirror"), the second copy goes into the same incident.
+4. An export that finds a wrong digest while packing (the export worker reads the mirror only) is refused and queues a sync, whose check quarantines the file.
+
+Setup:
+
+- The quarantine is its own mount (`/quarantine` in `web` and `worker`; the sync workers cannot write the drop folder). Default `HOST_EXPORT_DIR/_quarantine`, or `HOST_QUARANTINE_DIR` in `.env`. **Create it before starting Compose** (also when upgrading), owned by `PUID:PGID`:
+
+  ```sh
+  Q=$(grep '^HOST_QUARANTINE_DIR=' .env | cut -d= -f2); E=$(grep '^HOST_EXPORT_DIR=' .env | cut -d= -f2)
+  sudo install -d -o 1000 -g 1000 -m 0750 "${Q:-$E/_quarantine}"
+  ```
+
+  The importer and the drop-folder housekeeping ignore `_`-prefixed directories; the pickup tool or uploader must not transfer `_quarantine/` unless wanted (below).
+- *Notifications*: a rule for event **`quarantine`** on the file channel puts the report (repository, incident, files with path, finding, size, SHA-256) into `_events/`, so it reaches the receiver and Checkmk. E-mail or webhook rules for the same event alert you directly.
+- Limits: `MIRRORHUB_QUARANTINE_MAX_INCIDENT_MB` (2048) and `MIRRORHUB_QUARANTINE_MAX_TOTAL_MB` (20480). Above a limit the file is still removed from the mirror, but only its report entry is kept (`stored: false`).
+- Retention: `MIRRORHUB_QUARANTINE_KEEP_DAYS` (90) days after *Mark investigated*; open incidents are never removed (audit `quarantine.removed`).
+
+Investigating (page *Quarantine*, dashboard card while incidents are open):
+
+1. Open the incident: files, finding, size and SHA-256 found, the job. Downloads of `report.json` and `files.tar` are audited (`quarantine.download`).
+2. Compare with another mirror and with the vendor's published checksums; check the Release signature and key (4.11). Treat the files as hostile: unpack `files.tar` only on an isolated system, never into a mirror.
+3. A tampered file: report it to the vendor and the mirror operator, switch the upstream mirror. A stale or half-updated upstream: wait or switch the mirror.
+4. *Mark investigated* with the result (audit `quarantine.investigated`, event `quarantine` with state `investigated`; the Checkmk service returns to OK).
+
+Across the diode: by default only the report (event). The files themselves only with `quarantine = "files"` in the uploader's config (docs/uploader.md); the importer never reads, unpacks or applies anything below `_quarantine/`, `status` lists the incidents that arrived.
 
 ### 4.10 Security updates of the images (sender, receiver UI)
 
@@ -1094,9 +1134,12 @@ Compare with the fixed versions in the Debian security tracker (bookworm has bee
 | Exports stay queued for hours | a rehash is running in `worker-export` (Jobs page, type `rehash`): wait, or cancel it and reschedule it into a quiet window (4.7) | no |
 | Rehash job failed: "changed content without a stat change" | job log lists the paths; check the storage, delete each file and sync again, then rehash again (README "Rehash"); no full export before that | no |
 | wget file-list sync fails | job log: the last `$ wget …` line names the file; fix or remove the URL, sync again (4.6) | no |
-| Job failed: "upstream signature check failed; … signature: …" | compare the Release with another mirror and the vendor's checksums, check the key; switch the upstream mirror, sync again; never *Export anyway* (4.11) | no |
+| Job failed: "integrity check failed; … signature: …" | compare the Release with another mirror and the vendor's checksums, check the key; switch the upstream mirror, sync again; never *Export anyway* (4.11) | no |
 | Job failed: "… unverified: … key not in the keyring" | import the repository's (new) key after checking its fingerprint, sync again (4.11) | no |
 | Job failed: "… rollback: …" after switching the upstream mirror | *Accept the older state* on the job page, sync or export again (4.11) | no |
+| Sync requeued: "integrity check failed; … sha256: …", dashboard shows an open quarantine incident | nothing to do for the mirror (the file was moved out and is downloaded again); investigate the incident (4.12) | no |
+| Sync failed: "the upstream serves N file(s) again …" | switch the upstream mirror, sync again; investigate the incident (4.12) | no |
+| `docker compose up` fails: "…/_quarantine: no such file or directory" | create the quarantine directory (4.12) | no |
 
 ---
 

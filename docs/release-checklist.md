@@ -40,7 +40,7 @@ Sender:
       volume (handbook 2.1).
 - [ ] `git switch master && git pull --ff-only`, `docker compose build --pull --no-cache`,
       `docker compose up -d`.
-- [ ] `MIRRORHUB_URL=https://<host>:8443 sh scripts/smoke_test.sh`: 8/8.
+- [ ] `MIRRORHUB_URL=https://<host>:8443 sh scripts/smoke_test.sh`: 9/9.
 - [ ] Database revision as stated in the changelog (handbook 1.1); page footer shows
       the new version and commit.
 

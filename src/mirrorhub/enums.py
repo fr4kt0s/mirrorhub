@@ -142,3 +142,6 @@ class NotifyEvent(StrEnum):
     RETRY_EXHAUSTED = "retry_exhausted"
     LOW_DISK = "low_disk"
     EXPORT_PUBLISHED = "export_published"
+    # a file failed the integrity check and was quarantined, or an incident was
+    # marked investigated (field state: open / investigated)
+    QUARANTINE = "quarantine"

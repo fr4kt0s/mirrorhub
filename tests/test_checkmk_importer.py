@@ -344,3 +344,26 @@ def test_no_release_age_without_a_recorded_date(dirs: tuple[Path, Path, dict[str
     line = _lines(config)["MirrorHub import ubuntu"]
     assert line.startswith('0 "MirrorHub import ubuntu"')
     assert "release_age" not in line
+
+
+def _quarantine(directory: Path, name: str, hours_ago: float, **fields: Any) -> None:
+    _write(directory, name, hours_ago, event="quarantine", repo="ubuntu", **fields)
+
+
+def test_quarantine_service(dirs: tuple[Path, Path, dict[str, Any]]) -> None:
+    sender, _importer_dir, config = dirs
+    assert "MirrorHub quarantine" not in _lines(config)
+    files = [{"path": "pool/a.deb"}, {"path": "pool/b.deb"}]
+    _quarantine(sender, "q1", 3, incident="i1", state="open", files=files, repeated=[])
+    line = _lines(config)["MirrorHub quarantine"]
+    assert line.startswith('1 "MirrorHub quarantine" quarantine_open=1 ')
+    assert "newest ubuntu/i1 (2 file(s), 3.0 h ago)" in line
+
+    _quarantine(sender, "q2", 2, incident="i2", state="open", files=files, repeated=["pool/a.deb"])
+    assert _lines(config)["MirrorHub quarantine"].startswith('2 "MirrorHub quarantine"')
+
+    _quarantine(sender, "q3", 1, incident="i2", state="investigated")
+    _quarantine(sender, "q4", 1, incident="i1", state="investigated")
+    assert _lines(config)["MirrorHub quarantine"] == (
+        '0 "MirrorHub quarantine" quarantine_open=0 No open quarantine incident'
+    )

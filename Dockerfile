@@ -19,7 +19,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     HOME=/tmp
 RUN groupadd --gid "${PGID}" mirror \
  && useradd --uid "${PUID}" --gid "${PGID}" --no-create-home --shell /usr/sbin/nologin mirror \
- && mkdir -p /var/lib/mirrorhub /gnupg /data /export \
+ && mkdir -p /var/lib/mirrorhub /gnupg /data /export /quarantine \
  && chown mirror:mirror /var/lib/mirrorhub /gnupg
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
