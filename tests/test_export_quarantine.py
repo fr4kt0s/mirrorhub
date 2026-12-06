@@ -235,3 +235,23 @@ def test_quarantine_page(
     with Session(get_engine()) as db:
         actions = [row.action for row in db.exec(select(AuditLog)).all()]
     assert "quarantine.download" in actions and "quarantine.investigated" in actions
+
+
+def test_unreferenced_package_is_a_hint_in_the_manifest(configured: Settings) -> None:
+    from mirrorhub.export import job as engine
+    from mirrorhub.verify import verify
+
+    repo = _repository(configured)
+    (configured.data_dir / "flat/pool/stray_2_all.deb").write_bytes(b"not in any index")
+    with Session(get_engine()) as db:
+        row = Job(repo_id=repo.id or 0, type="export", tool="export", params={"mode": "full"})
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        job = Job(**row.model_dump())
+    export_id = engine.execute(job, repo, configured, lambda _p, _t: None)
+    directory = configured.export_dir / repo.slug / export_id
+    verify(directory)
+    result = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))["index_check"]
+    assert result["findings"] == 0
+    assert result["unreferenced"] == {"count": 1, "lines": ["pool/stray_2_all.deb"]}

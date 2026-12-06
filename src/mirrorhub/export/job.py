@@ -29,6 +29,7 @@ from mirrorhub.export import (
     signatures,
 )
 from mirrorhub.export.manifest import ExportError, Inventory, Pulse
+from mirrorhub.indexcheck import apt as apt_index
 from mirrorhub.models import Export, Job, Repository
 from mirrorhub.services import audit
 from mirrorhub.settings import Settings
@@ -168,6 +169,7 @@ def check_sync(
     )
     _note_any_key(note, outcome)
     write_findings(note, report)
+    _note_unreferenced(note, plan, inventory)
     blocks, integrity = signatures.blocking(report.findings, mode, signature_mode)
     if blocks:
         raise IndexCheckFailed(report, integrity=integrity, inventory=inventory)
@@ -591,7 +593,27 @@ def _index_result(
     result: dict[str, Any] = {"mode": mode, **report.summary()}
     if outcome is not None:
         result["signatures"] = outcome.summary()
+    unreferenced = _note_unreferenced(note, plan, current)
+    if unreferenced:
+        result["unreferenced"] = {
+            "count": len(unreferenced),
+            "lines": unreferenced[: indexcheck.SUMMARY_LINES],
+        }
     return result
+
+
+def _note_unreferenced(
+    note: Note | None, plan: indexcheck.Plan, inventory: Inventory, limit: int = 20
+) -> list[str]:
+    """Log package files in pool/ that no index references (a hint, never blocking)."""
+    found = apt_index.unreferenced(plan, inventory)
+    if found and note is not None:
+        note(f"index check: {len(found)} package file(s) in pool/ that no index references (hint)")
+        for path in found[:limit]:
+            note(f"  unreferenced: {path}")
+        if len(found) > limit:
+            note(f"  … and {len(found) - limit} more")
+    return found
 
 
 def _record_failure(row_id: int | None, export_id: str, slug: str) -> None:

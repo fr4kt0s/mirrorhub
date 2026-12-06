@@ -1047,6 +1047,8 @@ Introducing it on an existing installation:
 
 3. When every Release is `ok`, set the repository to **block**.
 
+Package files in `pool/` that no index references are reported as a hint (job log `unreferenced: …`, `manifest.json` `index_check.unreferenced`), never blocking: APT does not install them, but anyone fetching them by path gets an unchecked file. On a debmirror/ftpsync mirror there should be none; on wget mirrors with filters they are expected. Remove them from the upstream filter or check where they come from.
+
 The note "no signing keys chosen for this repository, any key in the keyring is accepted" is expected for now: every key in the keyring may sign every repository (allowed keys per repository follow later).
 
 The rollback state is `<state>/signatures/<slug>.json` (newest accepted `Date` per Release path, written after a run nothing blocked). A rollback after a deliberate switch to a mirror that lags behind: *Accept the older state* on the page of the failed job (audit `repo.signature_state_reset`), then sync or export again.

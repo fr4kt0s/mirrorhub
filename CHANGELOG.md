@@ -48,6 +48,8 @@ by this number.
   directory** (`HOST_QUARANTINE_DIR`, default `HOST_EXPORT_DIR/_quarantine`)
   before `docker compose up`; new variables `MIRRORHUB_QUARANTINE_MAX_INCIDENT_MB`,
   `_MAX_TOTAL_MB`, `_KEEP_DAYS`; smoke test now 9 checks. Operations handbook 4.12.
+- Index check: package files in `pool/` that no index references are reported as
+  a hint (job log, `manifest.json` `index_check.unreferenced`), never blocking.
 - Receiver: the importer web UI shows the sender's upstream signature result on
   the export page; the `import_applied` event carries `release_date` (newest
   verified upstream Release); the Checkmk import service gets metric

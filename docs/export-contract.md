@@ -304,6 +304,13 @@ in `block`). A job parameter `signature_check` overrides the setting for one run
 The receiver does not verify upstream signatures (no upstream keys); it shows
 what the sender recorded. No format change: `format_version` stays 1.
 
+Package files (`.deb`, `.udeb`, `.ddeb`, `.dsc`, source tarballs) below the
+`pool/` of an archive the indices reference that no index names are a hint, not
+a finding (APT never installs them, but they are served by path):
+`index_check.unreferenced` = `{"count": n, "lines": [first 200 paths]}`, absent
+when there are none. Expected for wget mirrors whose filter drops indices but
+not the pool.
+
 Integrity findings (`signature`, `rollback`, `changed`, and `size`/`sha256` of
 the index check) block in every mode and are not cleared by *Export anyway*. The
 sync worker moves such files out of the mirror into the quarantine (operations

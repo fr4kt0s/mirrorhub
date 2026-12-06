@@ -285,3 +285,39 @@ def collect(
                 )
             )
         _parse_index(inventory, root, index_stem, plan)
+
+
+# Package files of an APT archive: binary packages and the parts of source packages.
+PACKAGE_RE = re.compile(
+    r"\.(?:deb|udeb|ddeb|dsc)$|\.(?:orig|debian)(?:-[^/.]+)?\.tar(?:\.[a-z0-9]+)?$|\.diff\.gz$"
+)
+
+
+def unreferenced(plan: Plan, inventory: Inventory) -> list[str]:
+    """Package files below an archive's pool/ that no parsed index references (sorted).
+
+    A hint, never a finding: a file nobody installs through APT, but one that is served
+    by path. Only archives the plan holds references for are looked at (the directory
+    above ``pool/`` of a referenced file). Expected when indices are filtered but the
+    pool is not (wget filters).
+    """
+    referenced: set[str] = set()
+    roots: set[str] = set()
+    for reference in plan.references:
+        resolved = resolve(inventory, reference.path) or reference.path
+        referenced.add(resolved)
+        for path in (reference.path, resolved):
+            position = ("/" + path).find("/pool/")
+            if position >= 0:
+                roots.add(path[: max(position - 1, 0)] if position else "")
+    if not roots:
+        return []
+    prefixes = tuple(f"{root}/pool/" if root else "pool/" for root in roots)
+    return sorted(
+        path
+        for path, entry in inventory.items()
+        if entry.get("type") == "file"
+        and path.startswith(prefixes)
+        and PACKAGE_RE.search(path)
+        and path not in referenced
+    )
