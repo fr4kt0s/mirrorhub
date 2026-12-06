@@ -40,7 +40,7 @@ def test_migration_installs_append_only_audit_triggers(
 
     with get_engine().connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert version == "0012"
+        assert version == "0013"
 
     command.upgrade(config, "head")
 
@@ -276,3 +276,29 @@ def test_0010_adds_wget_custom_args_and_keeps_rows(configured: Settings) -> None
     with get_engine().connect() as connection:
         row = connection.exec_driver_sql("SELECT slug, wget_custom_args FROM repository").one()
     assert tuple(row) == ("t", "[]")
+
+
+def test_0013_adds_signature_check_as_warn_for_existing_rows(configured: Settings) -> None:
+    from sqlmodel import Session, select
+
+    from mirrorhub.models import Repository
+
+    config = _alembic_config()
+    command.upgrade(config, "head")
+    with Session(get_engine()) as db:
+        db.add(Repository(slug="t", name="T", kind="apt", tool="debmirror"))
+        db.commit()
+        assert db.exec(select(Repository)).one().signature_check == "block"  # model default
+
+    def repo_columns() -> set[str]:
+        with get_engine().connect() as connection:
+            return {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(repository)")}
+
+    command.downgrade(config, "0012")
+    assert {"signature_check", "max_release_age_days"}.isdisjoint(repo_columns())
+    command.upgrade(config, "head")
+    with get_engine().connect() as connection:
+        row = connection.exec_driver_sql(
+            "SELECT slug, signature_check, max_release_age_days FROM repository"
+        ).one()
+    assert tuple(row) == ("t", "warn", 0)

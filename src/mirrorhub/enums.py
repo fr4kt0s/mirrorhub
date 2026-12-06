@@ -53,6 +53,18 @@ class IndexCheck(StrEnum):
     OFF = "off"  # indices are not read
 
 
+class SignatureCheck(StrEnum):
+    """What happens when upstream Release signatures or dates are not in order.
+
+    Integrity findings (bad signature, rollback, Release changed after the check)
+    block in every mode but off (mirrorhub.export.signatures).
+    """
+
+    BLOCK = "block"  # unsigned, expired, stale or unlisted also block
+    WARN = "warn"  # those are recorded in the job summary and manifest.json
+    OFF = "off"  # no gpgv; Release files are read as they are
+
+
 class JobType(StrEnum):
     """What a job does."""
 

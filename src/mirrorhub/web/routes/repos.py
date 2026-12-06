@@ -6,8 +6,10 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session
 
+from mirrorhub.export import signatures
 from mirrorhub.models import Repository
-from mirrorhub.services import presets, repos
+from mirrorhub.services import audit, presets, repos
+from mirrorhub.settings import get_settings
 from mirrorhub.web.deps import CurrentUser, client_ip, get_db, render, require_user
 
 router = APIRouter()
@@ -83,6 +85,8 @@ def new_page(
             "export_mode": "incr",
             "export_format": "tar.zst",
             "index_check": "block",
+            "signature_check": "block",
+            "max_release_age_days": "0",
         }
     )
     if preset:
@@ -256,6 +260,36 @@ async def update_repo(
     if repo is None:
         return render(request, "error.html", {"status": 404, "detail": "Repository not found"}, 404)
     return await _save(request, db, user, repo)
+
+
+@router.post("/repos/{repo_id}/signature-state/reset")
+def reset_signature_state(
+    repo_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Forget the accepted upstream Release dates (accept an older state after a rollback).
+
+    The next sync or export accepts whatever validly signed state the upstream serves
+    and records its dates again.
+    """
+    repo = repos.get(db, repo_id)
+    if repo is None:
+        return Response("not found", status_code=404)
+    existed = signatures.reset_state(signatures.state_path(get_settings().state_dir, repo.slug))
+    audit.record(
+        db,
+        actor=user.admin.username,
+        action="repo.signature_state_reset",
+        ip=client_ip(request),
+        target_type="repository",
+        target_id=repo.slug,
+        detail={"existed": existed},
+    )
+    back = str(request.query_params.get("job") or "")
+    target = f"/jobs/{back}" if back.isdigit() else "/repos"
+    return RedirectResponse(target, status_code=303)
 
 
 @router.post("/repos/{repo_id}/delete")

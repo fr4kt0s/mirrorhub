@@ -69,16 +69,38 @@
 {% if export_anyway %}
 <section class="card">
   <h2>Index check</h2>
-  <p>The repository's indices name files that are missing or differ (all findings are in the log below).
+  <p>The repository's indices name files that are missing or differ, or its upstream Release files are
+    unsigned, expired, stale or not listed (all findings are in the log below).
     Sync again to fix the tree, or publish this state anyway: the export then runs with the
-    index check set to <em>warn</em> and records the findings in its <code>manifest.json</code>.</p>
+    index and signature checks set to <em>warn</em> and records the findings in its <code>manifest.json</code>.
+    Bad signatures, rollbacks and Release files changed after the check are never published.</p>
   <form method="post" action="/exports/{{ repo.id }}/start">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="mode" value="{{ export_anyway.mode }}">
     {% if export_anyway.base %}<input type="hidden" name="base" value="{{ export_anyway.base }}">{% endif %}
     <input type="hidden" name="index_check" value="warn">
+    <input type="hidden" name="signature_check" value="warn">
     <button class="btn btn-danger" type="submit">Export anyway ({{ export_anyway.mode }})</button>
   </form>
+</section>
+{% endif %}
+
+{% if signature_failure %}
+<section class="card">
+  <h2>Upstream signature check</h2>
+  <p>The upstream served Release files that fail the integrity check: a bad or unknown signature,
+    a Release dated before one already accepted (rollback), or a Release changed after it was checked
+    (all findings are in the log below). Nothing was exported, and "Export anyway" is not offered.
+    Check the upstream mirror (compare with another mirror, the key's fingerprint, the vendor's announcements),
+    switch to another mirror if needed, and sync again.</p>
+  {% if signature_failure.rollback %}
+  <p>If the older state is expected (for example after switching to a mirror that lags behind), accept it:
+    the next run records the dates it finds instead of the newer ones accepted before.</p>
+  <form method="post" action="/repos/{{ repo.id }}/signature-state/reset?job={{ job.id }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-danger" type="submit">Accept the older state</button>
+  </form>
+  {% endif %}
 </section>
 {% endif %}
 

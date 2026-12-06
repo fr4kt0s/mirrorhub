@@ -336,7 +336,7 @@ def _sync_index_check(
 ) -> str:
     """Run the index check after a sync; return the job summary ("" if nothing found).
 
-    Raises IndexCheckFailed in block mode (see _index_retry).
+    Raises IndexCheckFailed when a finding blocks (see _index_retry).
     """
     with log_path.open("a", encoding="utf-8") as handle:
         report = export_engine.check_sync(
@@ -688,7 +688,12 @@ def _execute(
                 # help: sync again, or export anyway (job detail page).
                 with log_path.open("a", encoding="utf-8") as handle:
                     export_engine.write_findings(_log_writer(handle), exc.report)
-                    handle.write("# export refused: index check (mode block)\n")
+                    reason = (
+                        "upstream signature check (integrity)"
+                        if exc.integrity
+                        else "index or signature check (mode block)"
+                    )
+                    handle.write(f"# export refused: {reason}\n")
                 log.warning(
                     "export refused by the index check",
                     extra={"job_id": claimed.id, "findings": len(exc.report.findings)},

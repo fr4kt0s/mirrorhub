@@ -13,7 +13,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from mirrorhub.db import get_engine, immediate_session
-from mirrorhub.enums import IndexCheck
+from mirrorhub.enums import IndexCheck, SignatureCheck
 from mirrorhub.export import manifest, metadata_store, reconcile, repair
 from mirrorhub.export.manifest import ExportError
 from mirrorhub.models import Export, Job, Repository
@@ -145,6 +145,7 @@ def enqueue(
     repair_request: str | None = None,
     keep_extra: bool = False,
     index_check: str | None = None,
+    signature_check: str | None = None,
 ) -> int:
     """Queue an export. With base_export_id: an incremental export since that export.
 
@@ -157,6 +158,8 @@ def enqueue(
 
     index_check (block, warn, off) overrides the repository's index check for this
     export ("export anyway"); like a base, it is refused while an export is queued.
+    signature_check does the same for the upstream signature check (warn clears only
+    setup findings; integrity findings still block, mirrorhub.export.signatures).
     """
     if mode is not None and mode not in ("full", "incr"):
         raise ExportError("export mode must be full or incr")
@@ -164,6 +167,8 @@ def enqueue(
         raise ExportError("an export since an earlier export is always incremental")
     if index_check is not None and index_check not in IndexCheck:
         raise ExportError("index check must be block, warn or off")
+    if signature_check is not None and signature_check not in SignatureCheck:
+        raise ExportError("signature check must be block, warn or off")
     request: repair.Request | None = None
 
     if base_export_id is not None or repair_request is not None:
@@ -200,7 +205,7 @@ def enqueue(
             .order_by(col(Job.id).desc())
         ).first()
         if existing is not None:
-            if base_export_id is not None or index_check is not None:
+            if base_export_id is not None or index_check is not None or signature_check:
                 raise ExportError(
                     f"export job {existing.id} of this repository is already queued or running"
                 )
@@ -214,6 +219,9 @@ def enqueue(
         if index_check is not None:
             params["index_check"] = index_check
             detail["index_check"] = index_check
+        if signature_check is not None:
+            params["signature_check"] = signature_check
+            detail["signature_check"] = signature_check
         if request is not None:
             params |= {"repair": request.sha256, "keep_extra": keep_extra}
             detail |= {

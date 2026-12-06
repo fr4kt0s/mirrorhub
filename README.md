@@ -693,6 +693,17 @@ give (docs/export-contract.md, "Repository index check"). The repository setting
 
 On the receiver, `check --index` runs the same check (docs/importer.md).
 
+Before the index check, MirrorHub verifies every APT `InRelease` / `Release.gpg`
+in the tree with gpgv against the keyring (*Settings → Keys*), whatever tool
+fetched it, and reads the indices only from the signed text. A bad signature, a
+Release older than one already accepted (rollback) or a Release replaced after
+the check always stops the sync or export. Missing keys, unsigned or expired
+Release files, Release files older than *Maximum Release age* and index files
+the signed Release does not list stop it in mode `block` and are recorded in
+`warn`. Setting *Upstream signature check* per repository (`block` for new
+repositories, `warn` after the upgrade to `0013`). Introduction and findings:
+operations handbook, section 4.11.
+
 What MirrorHub keeps on the local state volume:
 
 - `export-meta/<slug>/<export-id>/`: files.json, manifest.json,

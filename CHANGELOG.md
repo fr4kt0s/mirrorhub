@@ -21,6 +21,19 @@ by this number.
 
 ### Security
 
+- Upstream signature check: after every sync and before every export, every APT
+  `InRelease` (or `Release` + `Release.gpg`) in the tree is verified with gpgv
+  against the keyring, also for ftpsync, rsync and wget mirrors (until now only
+  debmirror checked signatures). The index check reads Release files only from
+  the signed text, so a package or index changed after the upstream signed it is
+  found. Bad signatures, rollbacks (a Release dated before one already accepted)
+  and Release files replaced after the check always block; missing keys,
+  unsigned or expired Release files, Release files older than a configurable age
+  and index files the signed Release does not list block in mode `block`.
+  Setting *Upstream signature check* per repository, **migration `0013`**
+  (existing repositories start with `warn`). *Accept the older state* on a job
+  page resets the rollback state. `manifest.json` records the result in
+  `index_check.signatures`. Operations handbook 4.11.
 - Docker images: every build installs the pending Debian/Alpine security updates
   of the base image (`apt-get upgrade`, `apk upgrade`). The upgrade steps now use
   `docker compose build --pull`; the new handbook section 4.10 explains why cached

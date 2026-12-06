@@ -62,7 +62,10 @@ class Status(StrEnum):
 
     OK = "ok"  # at least one valid signature by an allowed key
     UNSIGNED = "unsigned"  # Release without Release.gpg
-    SIGNATURE = "signature"  # signatures present, none counts (see reason)
+    # cannot be checked here: key not in the keyring, or an expired key/signature (a
+    # setup matter: import the current key); nothing suggests tampering
+    UNVERIFIED = "unverified"
+    SIGNATURE = "signature"  # bad signature, revoked key, key not allowed (see reason)
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,11 @@ class Signature:
     key_id: str = ""  # long key id from the verdict line
     fingerprint: str = ""  # primary key fingerprint from VALIDSIG/ERRSIG, upper case
     no_pubkey: bool = False
+
+    @property
+    def setup_problem(self) -> bool:
+        """True if the signature only cannot be checked here (missing or expired key)."""
+        return self.no_pubkey or self.verdict in ("EXPSIG", "EXPKEYSIG")
 
     @property
     def valid(self) -> bool:
@@ -321,9 +329,10 @@ def verify_release(
         if sig.valid and (any_key or sig.fingerprint in allowed_set)
     )
     if not counting:
+        unverified = bool(signatures) and all(sig.setup_problem for sig in signatures)
         return ReleaseResult(
             release,
-            Status.SIGNATURE,
+            Status.UNVERIFIED if unverified else Status.SIGNATURE,
             digest,
             _failure_reason(signatures, allowed_set),
             seen=seen,

@@ -283,6 +283,27 @@ summary and log.
 (`{"mode": "off"}` when off; `lines` holds at most 200 findings, `findings`
 counts all). A tree without known indices gives `"formats": []`.
 
+### Upstream signatures (sender)
+
+Before the index check the sender verifies every APT `InRelease` (or `Release`
+with `Release.gpg`) of the tree with `gpgv` (repository setting
+`signature_check`: `block`, `warn`, `off`). Indices are then read only from the
+signed text. Additional finding kinds: `signature`, `rollback`, `changed`
+(always block), `unverified`, `unsigned`, `expired`, `stale`, `unlisted` (block
+in `block`). A job parameter `signature_check` overrides the setting for one run
+(*Export anyway* passes `warn`). When the check ran on a tree with Release files,
+`index_check` also holds
+
+    "signatures": {"mode": "block", "keyring": "trustedkeys.gpg", "any_key": true,
+                   "releases": {"dists/noble/InRelease": {"status": "ok", "reason": "",
+                       "fingerprints": ["F6EC…"], "seen": ["F6EC…"], "sha256": "…",
+                       "date": "2026-12-05T10:00:00Z", "valid_until": null,
+                       "any_key": true}},
+                   "counts": {"ok": 1}, "newest_date": "2026-12-05T10:00:00Z"}
+
+The receiver does not verify upstream signatures (no upstream keys); it shows
+what the sender recorded. No format change: `format_version` stays 1.
+
 ## Verification
 
 On a receiving machine with Python 3.12:

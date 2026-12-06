@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 from mirrorhub.indexcheck.common import (
@@ -89,7 +90,7 @@ def archive_root(index: str) -> str:
     return posixpath.dirname(index)
 
 
-def _release_files(inventory: Inventory) -> list[str]:
+def release_files(inventory: Inventory) -> list[str]:
     """Release files to parse: InRelease, else Release, per directory."""
     found: dict[str, set[str]] = {}
     for path, entry in inventory.items():
@@ -117,17 +118,34 @@ def _by_hash_directories(inventory: Inventory) -> set[str]:
 
 
 def _parse_release(
-    inventory: Inventory, root: Path, release: str, by_hash_dirs: set[str], plan: Plan
+    inventory: Inventory,
+    root: Path,
+    release: str,
+    by_hash_dirs: set[str],
+    plan: Plan,
+    verified: Mapping[str, str | None] | None,
 ) -> set[str]:
-    """Add the references of one Release file; return the index stems it lists."""
+    """Add the references of one Release file; return the index stems it lists.
+
+    With ``verified`` (sender, mirrorhub.upstreamsig), a Release in it is parsed from
+    the signed text given there, or not at all if the value is None (its signature
+    failed; that finding comes from the signature check). Others are read from root.
+    """
     base = posixpath.dirname(release)
-    try:
-        data = (root / release).read_text(encoding="utf-8", errors="replace")
-    except READ_ERRORS as exc:
-        plan.findings.append(Finding("unparsable", release, release, str(exc)))
-        return set()
-    plan.indices.append(release)
-    fields = next(stanzas(release_text(data).splitlines(), RELEASE_FIELDS), {})
+    if verified is not None and release in verified:
+        text = verified[release]
+        plan.indices.append(release)
+        if text is None:
+            return set()
+    else:
+        try:
+            data = (root / release).read_text(encoding="utf-8", errors="replace")
+        except READ_ERRORS as exc:
+            plan.findings.append(Finding("unparsable", release, release, str(exc)))
+            return set()
+        plan.indices.append(release)
+        text = release_text(data)
+    fields = next(stanzas(text.splitlines(), RELEASE_FIELDS), {})
     # Only where the mirror holds by-hash at all below this Release file: tools that do
     # not mirror by-hash would otherwise be reported for every index.
     by_hash = fields.get("acquire-by-hash", "").strip().lower() == "yes" and any(
@@ -213,15 +231,26 @@ def _parse_index(inventory: Inventory, root: Path, index_stem: str, plan: Plan) 
         )
 
 
-def collect(inventory: Inventory, root: Path, plan: Plan, progress: Progress | None = None) -> None:
-    """Add the references of every APT index in the inventory to plan."""
-    releases = _release_files(inventory)
+def collect(
+    inventory: Inventory,
+    root: Path,
+    plan: Plan,
+    progress: Progress | None = None,
+    verified: Mapping[str, str | None] | None = None,
+) -> None:
+    """Add the references of every APT index in the inventory to plan.
+
+    ``verified`` maps Release paths to their signed text (None: signature failed, do not
+    parse). An index file below the directory of a signed Release that this Release
+    does not list gets a finding ``unlisted``: nothing protects it.
+    """
+    releases = release_files(inventory)
     by_hash_dirs = _by_hash_directories(inventory) if releases else set()
     handled: set[str] = set()
     for release in releases:
         if progress is not None:
             progress(release)
-        listed = _parse_release(inventory, root, release, by_hash_dirs, plan)
+        listed = _parse_release(inventory, root, release, by_hash_dirs, plan, verified)
         plan.formats.add(FORMAT)
         handled |= listed
         for index_stem in sorted(listed):
@@ -237,8 +266,22 @@ def collect(inventory: Inventory, root: Path, plan: Plan, progress: Progress | N
             continue
         if INDEX_RE.search(path) and stem(path) not in handled:
             unlisted.add(stem(path))
+    signed = [
+        posixpath.dirname(release) for release, text in (verified or {}).items() if text is not None
+    ]
     for index_stem in sorted(unlisted):
         if progress is not None:
             progress(index_stem)
         plan.formats.add(FORMAT)
+        covering = next((d for d in signed if not d or index_stem.startswith(d + "/")), None)
+        if covering is not None:
+            release = next(r for r in verified or {} if posixpath.dirname(r) == covering)
+            plan.findings.append(
+                Finding(
+                    "unlisted",
+                    preferred_variant(inventory, index_stem) or index_stem,
+                    release,
+                    "index file not listed in the signed Release",
+                )
+            )
         _parse_index(inventory, root, index_stem, plan)

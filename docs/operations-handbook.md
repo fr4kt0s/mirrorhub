@@ -63,7 +63,7 @@ Run all commands in the project directory on the Docker host.
    docker compose ps          # all healthy, init-volumes "exited (0)"
    ```
 
-5. Check the database revision (must match the newest file in `migrations/versions`, currently `0012`):
+5. Check the database revision (must match the newest file in `migrations/versions`, currently `0013`):
 
    ```sh
    docker compose exec web python -c "import sqlite3; print(sqlite3.connect('/var/lib/mirrorhub/db/mirrorhub.sqlite3').execute('select version_num from alembic_version').fetchone()[0])"
@@ -299,7 +299,7 @@ The practical tests 3.1–3.4 and 3.6–3.8 are referenced here, not repeated. T
 #### A. Sender: deployment, login, security
 
 - [ ] **A1** (P1) `docker compose ps` → all services `healthy`, `init-volumes` `exited (0)`.
-- [ ] **A2** (P1) Database revision (1.1 step 5) → `0012`.
+- [ ] **A2** (P1) Database revision (1.1 step 5) → `0013`.
 - [ ] **A3** (P1) Smoke test → 8/8.
 - [ ] **A4** (P1) Commit in the footer and in `web`, `worker` and `worker-export` equals `git rev-parse --short=12 HEAD`:
   `for s in web worker worker-export; do docker compose exec $s python -c "from mirrorhub import buildinfo; print('$s', buildinfo.describe())"; done`
@@ -544,6 +544,13 @@ Repair export (#43)
 - [ ] **K5** (P2) Repository on *warn* with a known gap → sync and export `succeeded`, summary `index check (warn): …`.
 - [ ] **K6** (P2) Receiver: `import` of the export from K3 → warning "published despite index check findings"; `check --index` → exit 12, `index.txt` lists the file; importer web UI shows *indices: 1 problem* and the list on the report page.
 - [ ] **K7** (P3) Checkmk tree service on the receiver after K6 → WARN "Indices of … name 1 missing or different files", metric `index_findings=1`; after a clean `check --index` OK again.
+- [ ] **L1** (P1) After the upgrade (revision `0013`): every repository shows *Upstream signature check* `warn`; new repositories and presets `block` (4.11).
+- [ ] **L2** (P1) Per APT repository (debmirror, ftpsync, wget): sync with chained export → `manifest.json` `index_check.signatures.counts` only `ok`, each Release with the expected fingerprint; job log without `unverified`/`unsigned` lines; then set the repository to `block` (4.11).
+- [ ] **L3** (P2) [test system] Repository whose key is missing from the keyring, mode `block` → sync and export refused with `unverified: … key not in the keyring (<fingerprint>)`; *Export anyway* publishes with `kinds` `unverified` 1.
+- [ ] **L4** (P1) [test system] One character of an `InRelease` changed on the sender, mode `warn` → sync requeued, then `failed` with `upstream signature check failed; … signature: … bad signature`; no *Export anyway* on the job page; export refused the same way.
+- [ ] **L5** (P2) [test system] Rollback: `<state>/signatures/<slug>.json` edited to a later date → export `failed` with `rollback: …`; *Accept the older state* on the job page → audit `repo.signature_state_reset`, next export `succeeded`.
+- [ ] **L6** (P2) `max_release_age_days` 2 on a repository whose Release files change several times a day → no finding; on a frozen suite → `stale` (`warn`: in the summary).
+- [ ] **L7** (P3) wget APT mirror with an index file the signed Release does not list (e.g. a filter keeps an old `binary-<arch>/Packages`) → `unlisted` finding.
 
 ### 3.6 User and permissions (receiver, PR #63)
 
@@ -1002,6 +1009,42 @@ Both set the mode back to "password or security key".
 - *PIN forgotten or blocked:* there is no recovery. After 8 wrong entries in a row the key's FIDO2 function locks (a correct entry resets the counter; `ykman fido info` shows the remaining tries). Only a FIDO2 reset helps: plug the key in again, within about 5 seconds run `ykman fido reset` and touch the key (or Yubico Authenticator → *Reset*). The reset **deletes all FIDO2 credentials on the key**, for every service, not only MirrorHub (PIV, OATH and OpenPGP on the key are not affected).
 - *After a reset:* log in with the password or the spare key, remove the old entry under *Settings → Security keys* and register the key again; the browser asks for a new PIN. In mode "password and security key" without a working spare key: `scripts/reset_password.sh --security-keys-only` on the host first.
 
+### 4.11 Upstream signature check (sender, from migration `0013`)
+
+After every sync and before every export, MirrorHub checks each APT `InRelease` (or `Release` with `Release.gpg`) in the repository tree with `gpgv` against the keyring of *Settings → Keys* (`/gnupg/trustedkeys.gpg`, the one debmirror uses), whatever tool fetched the tree. The index check then reads the Release files only from the signed text, so the chain signature → `Release` → `Packages`/`Sources` → package files is closed: a package or index changed after the upstream signed the Release is found (size after the sync, SHA-256 at the latest during the export). Arch repositories and trees without Release files are not affected.
+
+Findings and what blocks:
+
+| Finding | Meaning | Blocks |
+| --- | --- | --- |
+| `signature` | bad signature, revoked key, or no usable signature | always (also in `warn`, no *Export anyway*) |
+| `rollback` | a Release dated before the newest one already accepted for the same path | always |
+| `changed` | a Release file was replaced between the check and packing | always |
+| `unverified` | key not in the keyring, keyring missing, or signed with an expired key | in `block` |
+| `unsigned` | `Release` without `Release.gpg` | in `block` |
+| `expired` | `Valid-Until` has passed | in `block` |
+| `stale` | `Date` older than *Maximum Release age*, or more than a day ahead | in `block` |
+| `unlisted` | a `Packages`/`Sources` below a signed suite that its Release does not list (nothing protects it) | in `block` |
+
+Setting per repository (*Export* section of the form): **block** (new repositories, presets), **warn** (repositories migrated by `0013`, and YAML files without the field), **off** (no gpgv; Release files are read as before). *Maximum Release age* (days, 0 = off): only for upstreams that refresh their Release files often. Debian's `bookworm` and Ubuntu's `noble` (release pocket) keep their `Date` for months; a limit there gives a finding every run. Use it for repositories that contain only `-updates`/`-security` suites (Debian: 7, security: 2).
+
+Introducing it on an existing installation:
+
+1. After the upgrade every repository is on `warn`. Import the signing key of every APT upstream (*Settings → Keys*; Debian: package `debian-archive-keyring`, Ubuntu: `ubuntu-keyring`, Docker: `https://download.docker.com/linux/ubuntu/gpg`) and compare its fingerprint with the vendor's published one.
+2. Sync and export each repository once. Read the job log (`signature check:`, `unverified: …`) and `index_check.signatures` in `manifest.json`:
+
+   ```sh
+   python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["index_check"].get("signatures",{}); print(json.dumps(s.get("counts")), s.get("newest_date")); [print(p, r["status"], r["fingerprints"] or r["reason"]) for p,r in s.get("releases",{}).items()]' manifest.json
+   ```
+
+3. When every Release is `ok`, set the repository to **block**.
+
+The note "no signing keys chosen for this repository, any key in the keyring is accepted" is expected for now: every key in the keyring may sign every repository (allowed keys per repository follow later).
+
+The rollback state is `<state>/signatures/<slug>.json` (newest accepted `Date` per Release path, written after a run nothing blocked). A rollback after a deliberate switch to a mirror that lags behind: *Accept the older state* on the page of the failed job (audit `repo.signature_state_reset`), then sync or export again.
+
+When a job fails with `upstream signature check failed`: do not work around it. Compare the Release file with another mirror and the vendor's checksums, check the key's fingerprint, read the vendor's announcements (key rotation), switch the upstream mirror if needed and sync again. A key rotation shows as `unverified` (new key not in the keyring) or `signature` (old key revoked): import the new key after checking its fingerprint.
+
 ### 4.10 Security updates of the images (sender, receiver UI)
 
 The containers contain programs that talk to untrusted peers: rsync, ftpsync, debmirror and wget fetch from upstream mirrors, gpgv checks their signatures, Python and Caddy serve the web UI. Their security updates come from the base images (`python:3.12-slim-bookworm`, `caddy:2-alpine`) and from Debian/Alpine packages installed at build time (each image also runs `apt-get upgrade` / `apk upgrade`).
@@ -1051,6 +1094,9 @@ Compare with the fixed versions in the Debian security tracker (bookworm has bee
 | Exports stay queued for hours | a rehash is running in `worker-export` (Jobs page, type `rehash`): wait, or cancel it and reschedule it into a quiet window (4.7) | no |
 | Rehash job failed: "changed content without a stat change" | job log lists the paths; check the storage, delete each file and sync again, then rehash again (README "Rehash"); no full export before that | no |
 | wget file-list sync fails | job log: the last `$ wget …` line names the file; fix or remove the URL, sync again (4.6) | no |
+| Job failed: "upstream signature check failed; … signature: …" | compare the Release with another mirror and the vendor's checksums, check the key; switch the upstream mirror, sync again; never *Export anyway* (4.11) | no |
+| Job failed: "… unverified: … key not in the keyring" | import the repository's (new) key after checking its fingerprint, sync again (4.11) | no |
+| Job failed: "… rollback: …" after switching the upstream mirror | *Accept the older state* on the job page, sync or export again (4.11) | no |
 
 ---
 

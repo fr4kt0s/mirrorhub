@@ -17,6 +17,7 @@ from mirrorhub.enums import (
     IndexCheck,
     Method,
     RepoKind,
+    SignatureCheck,
     Tool,
 )
 from mirrorhub.models import Export, Job, Repository, default_retry_policy
@@ -51,8 +52,10 @@ TEXT_FIELDS = (
     "export_mode",
     "export_format",
     "index_check",
+    "signature_check",
 )
-INT_FIELDS = ("bwlimit_kbps", "export_split_mb")
+INT_FIELDS = ("bwlimit_kbps", "export_split_mb", "max_release_age_days")
+MAX_RELEASE_AGE_DAYS = 3650
 SIG_OFF_PHRASE = "I understand"
 
 DATA_FIELDS = (
@@ -128,6 +131,7 @@ def parse_form(form: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]
         data[name] = get(name)
     # forms and presets from before the setting: the default
     data["index_check"] = data["index_check"] or IndexCheck.BLOCK.value
+    data["signature_check"] = data["signature_check"] or SignatureCheck.BLOCK.value
     for name in LIST_FIELDS:
         raw[name] = get(name)
         data[name] = _split(get(name))
@@ -358,6 +362,11 @@ def validate(data: dict[str, Any]) -> list[str]:
 
     if data.get("index_check", IndexCheck.BLOCK.value) not in IndexCheck:
         errors.append("index check: block, warn or off")
+    if data.get("signature_check", SignatureCheck.BLOCK.value) not in SignatureCheck:
+        errors.append("signature check: block, warn or off")
+    max_age = data.get("max_release_age_days", 0)
+    if not isinstance(max_age, int) or not 0 <= max_age <= MAX_RELEASE_AGE_DAYS:
+        errors.append(f"maximum Release age: 0 to {MAX_RELEASE_AGE_DAYS} days")
     if data["kind"] not in RepoKind:
         errors.append("type: must be apt, arch or generic")
     if tool not in Tool or tool == Tool.EXPORT:

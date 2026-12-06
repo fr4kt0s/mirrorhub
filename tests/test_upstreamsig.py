@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import shutil
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from gpg_helpers import HAVE_GPG, Signer, make_signer
 from mirrorhub import upstreamsig
 from mirrorhub.upstreamsig import Signature, Status, parse_status, verify_release
 
@@ -22,59 +21,14 @@ SHA256:
  0000000000000000000000000000000000000000000000000000000000000000 0 main/binary-amd64/Packages
 """
 
-needs_gpg = pytest.mark.skipif(
-    shutil.which("gpg") is None or shutil.which("gpgv") is None, reason="needs gpg and gpgv"
-)
-
-
-class Signer:
-    """A throw-away GNUPGHOME with signing keys (fingerprints of the three test keys)."""
-
-    def __init__(self, home: Path) -> None:
-        self.home = home
-        home.mkdir(mode=0o700)
-        self.good = ""
-        self.other = ""
-        self.old = ""
-
-    def gpg(self, *args: str, data: bytes | None = None) -> bytes:
-        env = {**os.environ, "GNUPGHOME": str(self.home), "LC_ALL": "C"}
-        return subprocess.run(
-            ["gpg", "--batch", "--quiet", "--passphrase", "", "--pinentry-mode", "loopback", *args],
-            input=data,
-            capture_output=True,
-            env=env,
-            check=True,
-        ).stdout
-
-    def new_key(self, email: str, *, faked_time: str | None = None, expire: str = "never") -> str:
-        extra = ["--faked-system-time", faked_time] if faked_time else []
-        self.gpg(*extra, "--quick-gen-key", f"Test <{email}>", "ed25519", "sign", expire)
-        listing = self.gpg("--with-colons", "--list-keys", email).decode()
-        return next(line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr"))
-
-    def export(self, path: Path, *emails: str) -> Path:
-        path.write_bytes(self.gpg("--export", *emails))
-        return path
-
-    def clearsign(self, text: str, *users: str, faked_time: str | None = None) -> bytes:
-        extra = ["--faked-system-time", faked_time] if faked_time else []
-        signers = [arg for user in users for arg in ("--local-user", user)]
-        return self.gpg(*extra, *signers, "--clearsign", data=text.encode())
-
-    def detach_sign(self, data: bytes, user: str) -> bytes:
-        return self.gpg("--local-user", user, "--armor", "--detach-sign", data=data)
+needs_gpg = pytest.mark.skipif(not HAVE_GPG, reason="needs gpg and gpgv")
 
 
 @pytest.fixture(scope="module")
 def signer(tmp_path_factory: pytest.TempPathFactory) -> Signer:
-    if shutil.which("gpg") is None or shutil.which("gpgv") is None:
+    if not HAVE_GPG:
         pytest.skip("needs gpg and gpgv")
-    signer = Signer(tmp_path_factory.mktemp("gpg") / "home")
-    signer.good = signer.new_key("good@example.org")
-    signer.other = signer.new_key("other@example.org")
-    signer.old = signer.new_key("old@example.org", faked_time="20200101T000000", expire="1d")
-    return signer
+    return make_signer(tmp_path_factory.mktemp("gpg") / "home")
 
 
 def _tree(tmp_path: Path, files: dict[str, bytes]) -> Path:
@@ -157,7 +111,7 @@ def test_key_not_in_keyring(signer: Signer, tmp_path: Path) -> None:
     keyring = signer.export(tmp_path / "keys.gpg", "good@example.org")
     root = _tree(tmp_path, {"InRelease": signer.clearsign(RELEASE, "other@example.org")})
     result = verify_release(root, "InRelease", keyring)
-    assert result.status is Status.SIGNATURE
+    assert result.status is Status.UNVERIFIED
     assert "key not in the keyring" in result.reason
     assert signer.other in result.reason
 
@@ -182,7 +136,7 @@ def test_expired_key_does_not_count_although_gpgv_exits_zero(
     signed = signer.clearsign(RELEASE, "old@example.org", faked_time="20200101T120000")
     root = _tree(tmp_path, {"InRelease": signed})
     result = verify_release(root, "InRelease", keyring, {signer.old})
-    assert result.status is Status.SIGNATURE
+    assert result.status is Status.UNVERIFIED
     assert "expired key" in result.reason
 
 

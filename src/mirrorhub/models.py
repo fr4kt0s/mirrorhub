@@ -31,6 +31,7 @@ from mirrorhub.enums import (
     JobType,
     Method,
     RepoKind,
+    SignatureCheck,
     Tool,
     Trigger,
 )
@@ -198,6 +199,11 @@ class Repository(SQLModel, table=True):
     chain_export: bool = False
     # mirrorhub.indexcheck before publishing an export (mirrorhub.enums.IndexCheck)
     index_check: str = IndexCheck.BLOCK.value
+    # mirrorhub.export.signatures: upstream Release signatures and dates
+    # (mirrorhub.enums.SignatureCheck); existing rows were migrated with warn (0013)
+    signature_check: str = SignatureCheck.BLOCK.value
+    # Date of a verified Release older than this many days is "stale"; 0 = no limit
+    max_release_age_days: int = 0
 
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
     updated_at: datetime = Field(

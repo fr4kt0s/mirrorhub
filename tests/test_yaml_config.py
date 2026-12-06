@@ -298,3 +298,27 @@ def test_import_refuses_an_unknown_index_check(admin: TestClient, csrf_token: st
     response = _post(admin, csrf_token, {"yaml_text": text, "apply": "1"})
     assert "index check: block, warn or off" in response.text
     assert _repos() == []
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("", "warn"),
+        ('    signature_check: "block"\n', "block"),
+        ("    signature_check: off\n", "off"),
+    ],
+)
+def test_import_signature_check(
+    admin: TestClient, csrf_token: str, line: str, expected: str
+) -> None:
+    """Files without the field are treated like repositories migrated by 0013 (warn)."""
+    applied = _post(admin, csrf_token, {"yaml_text": MINIMAL_YAML + line, "apply": "1"})
+    assert applied.status_code == 200
+    assert _repos()[0].signature_check == expected
+
+
+def test_import_refuses_a_bad_release_age(admin: TestClient, csrf_token: str) -> None:
+    text = MINIMAL_YAML + "    max_release_age_days: -1\n"
+    response = _post(admin, csrf_token, {"yaml_text": text, "apply": "1"})
+    assert "maximum Release age: 0 to 3650 days" in response.text
+    assert _repos() == []
